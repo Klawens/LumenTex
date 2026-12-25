@@ -1,0 +1,45 @@
+# Swift Package Manager & Build Artifacts
+.build/
+.swiftpm/
+Packages/
+Package.resolved
+
+# Packaged macOS App Bundles & Generated Icons
+*.app/
+*.icns
+*.iconset/
+*.dmg
+*.zip
+
+# Xcode & Editors
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# macOS Metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Temporary / Sample LaTeX Residuals
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.synctex(busy)
+*.out
+*.toc
+*.lof
+*.lot
+*.bbl
+*.blg
+*.bcf
+*.run.xml
