@@ -4,6 +4,16 @@ A fast, native macOS LaTeX editor and compiler built with Swift, AppKit, and PDF
 
 ---
 
+## Version 1.1
+
+- Enable auto-compilation in Settings to rebuild after saves and external input changes. Consecutive changes are coalesced. An updated input supersedes a running automatic build. Save outstanding edits before automatic compilation resumes.
+- macOS file events monitor the project. Background indexing reuses unchanged citation and label records. Outline extraction, fold analysis and edit-time syntax matching run off the main thread. Local TeX edits update the affected lines, with a full refresh for spanning expressions.
+- The direct TeX engines reuse successful local bibliography output when the control data, project bibliography inputs and output signature match. Use Clean & Recompile after changes to system-wide styles or bibliography databases.
+
+- Save, quit and project switching check for unsaved edits and write failures. If a file changed on disk, save a separate copy or reload it.
+- Only successful builds publish a PDF. Use **Build → Preview Failed Build PDF** to inspect partial output in a separate tab.
+- Clean & Recompile resets the staging directory only. Explicit residual cleanup asks for confirmation and preserves bibliography output, index styles and backups.
+
 ## Highlights
 
 - **iCloud Drive & Google Drive Shadow Compilation**
@@ -13,7 +23,7 @@ A fast, native macOS LaTeX editor and compiler built with Swift, AppKit, and PDF
   - Supports `pdflatex`, `xelatex`, `lualatex` (with automatic `bibtex` / `biber` and multi-pass rerun detection), `latexmk`, and `tectonic`.
   - Automatically discovers TeX Live (`~/texlive/<year>/bin/...`, `/Library/TeX/texbin`, `/usr/local/texlive`, TinyTeX, Homebrew, and login-shell `PATH`), plus a custom TeX binary directory option in Settings (`⌘,`).
   - Detects missing `.sty`/`.cls` packages in build logs and offers a **1-click Install via `tlmgr` & Recompile** button directly in the Issues panel.
-  - **One-Click Clean Residual Build Files (`⇧⌘K`)** & **Clean & Recompile (`⌥⌘B`)** wipe both the shadow cache and any residual `.aux`/`.log`/`.fdb_latexmk`/`.fls`/`.synctex.gz` files while strictly preserving `.tex`, `.bib`, `.pdf`, `.sty`, `.cls`, and figures.
+  - **One-Click Clean Residual Build Files (`⇧⌘K`)** removes both the shadow cache and any residual `.aux`/`.log`/`.fdb_latexmk`/`.fls`/`.synctex.gz` files while strictly preserving `.tex`, `.bib`, `.pdf`, `.sty`, `.cls`, and figures.
 - **Editorial Source Editor (Left Pane)**
   - Multi-tab source editing with a slim custom line-number gutter, zero-loss **code folding** (`\section`, `\subsection`, `\begin{...}...\end{...}`), matching bracket & `\begin`/`\end` highlighting, inline error/warning gutter markers, and async **LaTeX-aware spell checking**.
   - **Smart Autocomplete (`⌃Space` or automatic)** for LaTeX commands, `\cite{...}` keys from your `.bib` files (with author/year/title previews), `\ref{...}` / `\eqref{...}` labels across the project, `\includegraphics{...}` figure paths, `\input{...}` files, and `\begin{...}` environments—plus auto-closing brackets/math delimiters and automatic `\end{env}` insertion.

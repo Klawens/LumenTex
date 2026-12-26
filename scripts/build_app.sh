@@ -155,9 +155,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>110</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -195,6 +195,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
 EOF
 
 # Ad-hoc sign so macOS Gatekeeper / local launch runs smoothly
-codesign --force --deep --sign - "${APP_BUNDLE}" 2>/dev/null || true
+codesign --force --deep --sign - "${APP_BUNDLE}"
+codesign --verify --strict "${APP_BUNDLE}"
 
 echo "==> Done! App bundle created at: ${APP_BUNDLE}"

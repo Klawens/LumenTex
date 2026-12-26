@@ -111,7 +111,8 @@ public final class SyntaxHighlighter {
         in text: String,
         kind: FileKind,
         font: NSFont,
-        theme: EditorTheme
+        theme: EditorTheme,
+        matches: [[NSRange]]? = nil
     ) -> [(NSRange, [NSAttributedString.Key: Any])] {
         let activeRules = rules(for: kind)
         guard !activeRules.isEmpty else { return [] }
@@ -124,7 +125,7 @@ public final class SyntaxHighlighter {
         let italicFont = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
 
         var results: [(NSRange, [NSAttributedString.Key: Any])] = []
-        for rule in activeRules {
+        for (index, rule) in activeRules.enumerated() {
             let color = rule.colorProvider(theme)
             var attrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
             if rule.isBold {
@@ -132,8 +133,8 @@ public final class SyntaxHighlighter {
             } else if rule.isItalic {
                 attrs[.font] = italicFont
             }
-            rule.regex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
-                guard let range = match?.range, range.length > 0 else { return }
+            let ranges = matches?[index] ?? rule.regex.matches(in: text, range: fullRange).map(\.range)
+            for range in ranges where range.length > 0 {
                 results.append((range, attrs))
             }
         }
@@ -151,18 +152,53 @@ public final class SyntaxHighlighter {
         return highlightAttributes(in: text, kind: kind, font: font, theme: theme)
     }
 
+    /// Compute line boundaries off the main thread. A change to delimiters or
+    /// a spanning expression invalidates the full syntax context.
+    public static func affectedRange(previous: String, current: String) -> NSRange {
+        let a = Array(previous.utf16), b = Array(current.utf16)
+        let full = NSRange(location: 0, length: b.count)
+        var start = 0
+        while start < min(a.count, b.count), a[start] == b[start] { start += 1 }
+        var endA = a.count, endB = b.count
+        while endA > start, endB > start, a[endA - 1] == b[endB - 1] { endA -= 1; endB -= 1 }
+        let ns = current as NSString
+        let range = ns.lineRange(for: NSRange(location: start, length: endB - start))
+        let old = (previous as NSString).lineRange(for: NSRange(location: start, length: endA - start))
+        // A multiline command can extend both before and after the edited line.
+        for (text, window) in [(previous, old), (current, range)] {
+            let all = NSRange(location: 0, length: (text as NSString).length)
+            for rule in [1, 3, 4, 5] {
+                var crosses = false
+                shared.latexRules[rule].regex.enumerateMatches(in: text, range: all) { match, _, stop in
+                    guard let r = match?.range else { return }
+                    if r.location >= NSMaxRange(window) { stop.pointee = true; return }
+                    if NSMaxRange(r) > window.location &&
+                        (r.location < window.location || NSMaxRange(r) > NSMaxRange(window)) {
+                        crosses = true
+                        stop.pointee = true
+                    }
+                }
+                if crosses { return full }
+            }
+        }
+        return range
+    }
+
     /// Applies syntax highlighting directly onto an `NSTextStorage` without breaking undo history.
     public func applyHighlighting(
         to textStorage: NSTextStorage,
         kind: FileKind,
         font: NSFont,
-        theme: EditorTheme
+        theme: EditorTheme,
+        range: NSRange? = nil,
+        matches: [[NSRange]]? = nil
     ) {
-        let text = textStorage.string
-        let fullRange = NSRange(location: 0, length: (text as NSString).length)
+        let fullRange = range ?? NSRange(location: 0, length: textStorage.length)
+        guard NSMaxRange(fullRange) <= textStorage.length else { return }
+        let text = (textStorage.string as NSString).substring(with: fullRange)
         guard fullRange.length > 0 else { return }
 
-        let spans = highlightAttributes(in: text, kind: kind, font: font, theme: theme)
+        let spans = highlightAttributes(in: text, kind: kind, font: font, theme: theme, matches: matches)
 
         let para = NSMutableParagraphStyle()
         para.lineHeightMultiple = 1.24
@@ -175,7 +211,7 @@ public final class SyntaxHighlighter {
         ], range: fullRange)
         for (range, attrs) in spans {
             if NSMaxRange(range) <= fullRange.length {
-                textStorage.addAttributes(attrs, range: range)
+                textStorage.addAttributes(attrs, range: NSRange(location: fullRange.location + range.location, length: range.length))
             }
         }
         textStorage.endEditing()

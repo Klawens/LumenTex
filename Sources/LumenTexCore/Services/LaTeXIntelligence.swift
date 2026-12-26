@@ -180,6 +180,10 @@ public final class LaTeXIntelligence {
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else { return [] }
 
+        return parseBibFiles(enumerator.compactMap { $0 as? URL })
+    }
+
+    func parseBibFiles(_ urls: [URL]) -> [BibEntry] {
         var entries: [BibEntry] = []
         var seen = Set<String>()
         let entryRegex = try? NSRegularExpression(pattern: #"@([a-zA-Z]+)\s*\{\s*([^,\s]+)\s*,"#)
@@ -187,7 +191,7 @@ public final class LaTeXIntelligence {
         let authorRegex = try? NSRegularExpression(pattern: #"(?i)\bauthor\s*=\s*[\{\"]([^\}\"]+)[\}\"]"#)
         let yearRegex = try? NSRegularExpression(pattern: #"(?i)\byear\s*=\s*[\{\"]?(\d{4})[\}\"]?"#)
 
-        for case let url as URL in enumerator {
+        for url in urls {
             guard url.pathExtension.lowercased() == "bib",
                   let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
             let ns = content as NSString
@@ -219,6 +223,10 @@ public final class LaTeXIntelligence {
     }
 
     public func parseLabels(in projectRoot: URL, extraActiveSource: String? = nil) -> [String] {
+        parseLabelFiles(ProjectScanner.findAllTexFiles(in: projectRoot), extraActiveSource: extraActiveSource)
+    }
+
+    func parseLabelFiles(_ urls: [URL], extraActiveSource: String? = nil) -> [String] {
         var labels = Set<String>()
         let regex = try? NSRegularExpression(pattern: #"\\label\{([^}]+)\}"#)
 
@@ -234,7 +242,7 @@ public final class LaTeXIntelligence {
 
         if let extra = extraActiveSource { scan(extra) }
 
-        for texURL in ProjectScanner.findAllTexFiles(in: projectRoot) {
+        for texURL in urls {
             if let text = try? String(contentsOf: texURL, encoding: .utf8) {
                 scan(text)
             }

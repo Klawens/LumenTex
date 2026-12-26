@@ -44,6 +44,16 @@ public final class MainWindowController: NSWindowController,
     private let appearancePopoverVC = AppearancePopoverController()
     private let indexQueue = DispatchQueue(label: "com.lumentex.index", qos: .utility)
     private var wordCountDebounce: DispatchWorkItem?
+    private let projectIndex = ProjectIndex()
+    private var indexGeneration = 0
+    private var wordGeneration = 0
+    private var outlineGeneration = 0
+    private var outlineWork: DispatchWorkItem?
+    private var events: ProjectEvents?
+    private var automaticBuild = false
+    private var rebuildPending = false
+    private var savedByBuild: [URL: FileFingerprint] = [:]
+    private var cachedFileWords = 0
     private var externalSyncTimer: Timer?
     private var cachedWholePaperWords: Int = 0
 
@@ -110,7 +120,7 @@ public final class MainWindowController: NSWindowController,
             name: NSApplication.didBecomeActiveNotification,
             object: nil
         )
-        externalSyncTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        externalSyncTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.checkForExternalChanges()
         }
     }
@@ -276,8 +286,11 @@ public final class MainWindowController: NSWindowController,
         mainTexCapsule.placeholder = "No .tex"
         mainTexCapsule.onSelect = { [weak self] _, opt in
             guard let self = self, let url = opt.representedObject as? URL else { return }
+            guard !self.isCompiling else { self.rebuildMainTexPopup(); return }
             self.mainTexURL = url.standardizedFileURL
             self.sidebarVC.updateMainTex(self.mainTexURL)
+            self.rebuildProjectIntelligenceIndex()
+            self.scheduleWordCountRefresh()
         }
 
         engineCapsule.options = TeXEngine.allCases.map {
@@ -382,6 +395,7 @@ public final class MainWindowController: NSWindowController,
     }
 
     private func scheduleWordCountRefresh() {
+        wordGeneration += 1
         wordCountDebounce?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.recalculateWholePaperWordCount()
@@ -393,18 +407,20 @@ public final class MainWindowController: NSWindowController,
     private func recalculateWholePaperWordCount() {
         let buffers = editorVC.openUnsavedBuffers()
         let mainURL = mainTexURL
-        let activeTab = editorVC.activeTab
-
+        let activeText = editorVC.activeTab?.content ?? ""
+        let isLatex = editorVC.activeTab?.kind == .latex
+        let generation = wordGeneration
         indexQueue.async { [weak self] in
             let wholePaper: Int
             if let main = mainURL {
                 wholePaper = LaTeXWordCounter.countWholePaperWords(mainTexURL: main, unsavedBuffers: buffers)
-            } else if let tab = activeTab {
-                wholePaper = LaTeXWordCounter.countWords(in: tab.content, stripPreamble: tab.kind == .latex)
             } else {
-                wholePaper = 0
+                wholePaper = LaTeXWordCounter.countWords(in: activeText, stripPreamble: isLatex)
             }
+            let fileWords = LaTeXWordCounter.countWords(in: activeText, stripPreamble: false)
             DispatchQueue.main.async {
+                guard self?.wordGeneration == generation else { return }
+                self?.cachedFileWords = fileWords
                 self?.cachedWholePaperWords = wholePaper
                 self?.updateWordCountDisplayOnly()
             }
@@ -426,7 +442,7 @@ public final class MainWindowController: NSWindowController,
             statusWordCountLabel.stringValue = "Selection: \(selStr) words  |  Paper: \(paperStr) words"
         } else {
             if let main = mainTexURL, main.standardizedFileURL != tab.url.standardizedFileURL, tab.kind == .latex {
-                let fileWords = LaTeXWordCounter.countWords(in: editorVC.textView.string, stripPreamble: false)
+                let fileWords = cachedFileWords
                 let fileStr = formatter.string(from: NSNumber(value: fileWords)) ?? "\(fileWords)"
                 statusWordCountLabel.stringValue = "File: \(fileStr)  •  Paper: \(paperStr) words"
             } else {
@@ -435,20 +451,20 @@ public final class MainWindowController: NSWindowController,
         }
     }
 
-    private func rebuildProjectIntelligenceIndex() {
+    private func rebuildProjectIntelligenceIndex(invalidating: Set<URL> = []) {
         guard let root = projectRootURL else { return }
         let mainURL = mainTexURL
+        indexGeneration += 1
+        let generation = indexGeneration, index = projectIndex
         indexQueue.async { [weak self] in
             let intel = LaTeXIntelligence.shared
-            let bibs = intel.parseBibEntries(in: root)
-            let labels = intel.parseLabels(in: root)
-            let figs = intel.listFigureRelativePaths(in: root)
-            let texs = intel.listTexRelativePaths(in: root)
+            let (bibs, labels, figs, texs) = index.refresh(root: root, invalidating: invalidating)
             var macros = ""
             if let main = mainURL, let src = try? String(contentsOf: main, encoding: .utf8) {
                 macros = intel.extractCustomMathMacros(from: src)
             }
             DispatchQueue.main.async {
+                guard self?.indexGeneration == generation else { return }
                 self?.editorVC.updateProjectIndex(
                     bibEntries: bibs,
                     labels: labels,
@@ -534,8 +550,32 @@ public final class MainWindowController: NSWindowController,
     }
 
     public func openProjectFolder(_ folderURL: URL, initialFile: URL? = nil) {
+        guard !isCompiling else {
+            statusBuildLabel.stringValue = "Stop the build before switching projects"
+            NSSound.beep()
+            return
+        }
+        guard confirmLeavingProject() else { return }
+        compileOnSaveDebounce?.cancel()
         let stdFolder = folderURL.standardizedFileURL
         projectRootURL = stdFolder
+        savedByBuild.removeAll()
+        rebuildPending = false
+        events = ProjectEvents(root: stdFolder) { [weak self] urls, dropped in
+            guard let self, self.projectRootURL == stdFolder else { return }
+            self.checkForExternalChanges()
+            let inputs = Set(urls.map { $0.standardizedFileURL }.filter { url in
+                guard ProjectEvents.isInput(url, root: stdFolder, main: self.mainTexURL) else { return false }
+                if let saved = self.savedByBuild.removeValue(forKey: url), FileFingerprint.capture(at: url) == saved {
+                    return false
+                }
+                return true
+            })
+            guard dropped || !inputs.isEmpty else { return }
+            self.rebuildProjectIntelligenceIndex(invalidating: inputs)
+            self.scheduleWordCountRefresh()
+            self.scheduleAutomaticBuild()
+        }
         AppSettings.shared.addRecentProject(stdFolder)
         lastBuildResult = nil
 
@@ -633,6 +673,8 @@ public final class MainWindowController: NSWindowController,
     // MARK: - Compilation
 
     @objc public func compileOrStop() {
+        compileOnSaveDebounce?.cancel()
+        rebuildPending = false
         if isCompiling {
             buildEngine.cancelCurrentBuild()
             return
@@ -640,7 +682,25 @@ public final class MainWindowController: NSWindowController,
         startCompilation()
     }
 
-    public func startCompilation() {
+    private func scheduleAutomaticBuild() {
+        compileOnSaveDebounce?.cancel()
+        guard AppSettings.shared.compileOnSave, mainTexURL != nil else { return }
+        if isCompiling {
+            rebuildPending = true
+            if automaticBuild { buildEngine.cancelCurrentBuild() }
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, AppSettings.shared.compileOnSave, self.window?.isVisible == true,
+                  self.window?.attachedSheet == nil, !self.editorVC.hasUnsavedChanges else { return }
+            self.startCompilation(automatic: true)
+        }
+        compileOnSaveDebounce = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    public func startCompilation(automatic: Bool = false) {
+        compileOnSaveDebounce?.cancel()
         guard !isCompiling else { return }
         guard let root = projectRootURL else {
             openProjectDialog()
@@ -659,8 +719,14 @@ public final class MainWindowController: NSWindowController,
         }
 
         // Save all dirty files before compiling
-        _ = editorVC.saveAllDirtyDocuments()
+        let edited = editorVC.openTabs.filter { $0.isDirty }.map { $0.url }
+        guard editorVC.saveAllDirtyDocuments() else {
+            statusBuildLabel.stringValue = "Build stopped — save failed"
+            return
+        }
 
+        for url in edited { savedByBuild[url] = FileFingerprint.capture(at: url) }
+        automaticBuild = automatic
         isCompiling = true
         compileCapsule.isCompiling = true
         compileSpinner.startAnimation(nil)
@@ -686,6 +752,13 @@ public final class MainWindowController: NSWindowController,
 
             DispatchQueue.main.async {
                 self.isCompiling = false
+                defer {
+                    self.checkForExternalChanges()
+                    if self.rebuildPending {
+                        self.rebuildPending = false
+                        self.scheduleAutomaticBuild()
+                    }
+                }
                 self.lastBuildResult = result
                 self.compileCapsule.isCompiling = false
                 self.compileSpinner.stopAnimation(nil)
@@ -694,13 +767,38 @@ public final class MainWindowController: NSWindowController,
 
                 if let pdfURL = result.outputPDFURL {
                     self.previewVC.loadCompiledPDF(at: pdfURL, switchToTab: true)
-                    self.refreshProjectTree()
+                    if AppSettings.shared.showAuxFiles { self.refreshProjectTree() }
                 }
             }
         }
     }
 
+    func previewFailure() {
+        guard !isCompiling, let result = lastBuildResult, !result.success,
+              let pdf = result.stagingPDFURL, FileManager.default.fileExists(atPath: pdf.path) else {
+            statusBuildLabel.stringValue = "No failed build PDF available"
+            return
+        }
+        let preview = result.stagingDirectory.deletingLastPathComponent().appendingPathComponent("Failed build.pdf")
+        do {
+            try Data(contentsOf: pdf).write(to: preview, options: .atomic)
+            previewVC.openFigureOrPDF(at: preview)
+        } catch { NSAlert(error: error).runModal() }
+    }
+
     @objc public func cleanBuildCache() {
+        guard !isCompiling, let root = projectRootURL else { return }
+        let alert = NSAlert()
+        alert.messageText = "Clean build files in \(root.lastPathComponent)?"
+        alert.informativeText = "This removes the local build cache and common TeX outputs with matching source names, including .log and .out files in subfolders."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Clean")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        cleanFiles()
+    }
+
+    private func cleanFiles() {
+        guard !isCompiling else { NSSound.beep(); return }
         guard let root = projectRootURL else { return }
         do {
             let outcome = try buildEngine.cleanAllBuildResiduals(for: root)
@@ -721,11 +819,14 @@ public final class MainWindowController: NSWindowController,
     }
 
     @objc public func cleanAndRecompile() {
+        guard !isCompiling else { NSSound.beep(); return }
         guard projectRootURL != nil else {
             openProjectDialog()
             return
         }
-        cleanBuildCache()
+        guard let root = projectRootURL else { return }
+        do { try buildEngine.cleanStagingDirectory(for: root) }
+        catch { NSAlert(error: error).runModal(); return }
         startCompilation()
     }
 
@@ -743,6 +844,10 @@ public final class MainWindowController: NSWindowController,
     }
 
     private func performForwardSync(url: URL, line: Int, projectRoot: URL, mainTexURL: URL) {
+        guard lastBuildResult?.success != false else {
+            statusBuildLabel.stringValue = "SyncTeX needs a successful build"
+            return
+        }
         let stagingRoot = lastBuildResult?.stagingDirectory ?? buildEngine.stagingDirectory(for: projectRoot)
         let stagingPDF: URL
         if let resPDF = lastBuildResult?.stagingPDFURL {
@@ -894,7 +999,10 @@ public final class MainWindowController: NSWindowController,
     }
 
     public func sidebar(_ sidebar: SidebarViewController, didSetMainTex url: URL) {
+        guard !isCompiling else { sidebarVC.updateMainTex(mainTexURL); return }
         mainTexURL = url.standardizedFileURL
+        rebuildProjectIntelligenceIndex()
+        scheduleWordCountRefresh()
         sidebarVC.updateMainTex(mainTexURL)
         rebuildMainTexPopup()
     }
@@ -919,9 +1027,19 @@ public final class MainWindowController: NSWindowController,
     // MARK: - EditorPaneDelegate
 
     public func editorPane(_ pane: EditorPaneViewController, didChangeActiveDocument url: URL?, content: String) {
+        outlineGeneration += 1
+        outlineWork?.cancel()
+        let revision = outlineGeneration
         if let u = url, FileKind.detect(for: u) == .latex {
-            let outline = ProjectScanner.extractOutline(from: content)
-            sidebarVC.updateOutline(outline)
+            let work = DispatchWorkItem { [weak self] in
+                let outline = ProjectScanner.extractOutline(from: content)
+                DispatchQueue.main.async {
+                    guard let self, self.outlineGeneration == revision else { return }
+                    self.sidebarVC.updateOutline(outline)
+                }
+            }
+            outlineWork = work
+            indexQueue.asyncAfter(deadline: .now() + 0.15, execute: work)
         } else {
             sidebarVC.updateOutline([])
         }
@@ -939,17 +1057,11 @@ public final class MainWindowController: NSWindowController,
             scheduleWordCountRefresh()
         }
         statusBuildLabel.stringValue = "Saved \(url.lastPathComponent)"
-        if AppSettings.shared.compileOnSave && !isCompiling {
-            compileOnSaveDebounce?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                self?.startCompilation()
-            }
-            compileOnSaveDebounce = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
-        }
+        scheduleAutomaticBuild()
     }
 
     public func editorPane(_ pane: EditorPaneViewController, didReloadExternallyModifiedDocument url: URL) {
+        if events == nil { scheduleAutomaticBuild() }
         statusBuildLabel.stringValue = "Reloaded \(url.lastPathComponent) (updated on disk)"
         rebuildProjectIntelligenceIndex()
         scheduleWordCountRefresh()
@@ -1003,6 +1115,10 @@ public final class MainWindowController: NSWindowController,
 
     public func previewPane(_ pane: PreviewPaneViewController, didRequestInverseSync page: Int, xTopLeft: CGFloat, yTopLeft: CGFloat) {
         guard let root = projectRootURL, let main = mainTexURL else { return }
+        guard lastBuildResult?.success != false else {
+            statusBuildLabel.stringValue = "SyncTeX needs a successful build"
+            return
+        }
         let stagingRoot = lastBuildResult?.stagingDirectory ?? buildEngine.stagingDirectory(for: root)
         let stagingPDF: URL
         if let resPDF = lastBuildResult?.stagingPDFURL {
@@ -1037,17 +1153,23 @@ public final class MainWindowController: NSWindowController,
     // MARK: - NSWindowDelegate
 
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard confirmLeavingProject() else { return false }
+        editorVC.closeAllTabs()
+        return true
+    }
+
+    func confirmLeavingProject() -> Bool {
         if editorVC.hasUnsavedChanges {
             let alert = NSAlert()
             alert.messageText = "You have unsaved changes."
-            alert.informativeText = "Do you want to save all modified files before closing?"
+            alert.informativeText = "Do you want to save all modified files before leaving this project?"
             alert.addButton(withTitle: "Save All")
             alert.addButton(withTitle: "Discard Changes")
             alert.addButton(withTitle: "Cancel")
             let response = alert.runModal()
             if response == .alertThirdButtonReturn { return false }
             if response == .alertFirstButtonReturn {
-                _ = editorVC.saveAllDirtyDocuments()
+                return editorVC.saveAllDirtyDocuments()
             }
         }
         return true

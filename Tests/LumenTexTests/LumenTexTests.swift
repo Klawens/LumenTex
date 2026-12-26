@@ -247,6 +247,10 @@ struct LumenTexTests {
 
         // Files that MUST survive
         let keepFiles = [
+            proj.appendingPathComponent("main.bbl"),
+            proj.appendingPathComponent("main.ist"),
+            proj.appendingPathComponent("main.bak"),
+            proj.appendingPathComponent("research.log"),
             proj.appendingPathComponent("main.tex"),
             proj.appendingPathComponent("refs.bib"),
             proj.appendingPathComponent("main.pdf"),
@@ -267,7 +271,6 @@ struct LumenTexTests {
             proj.appendingPathComponent("main.synctex.gz"),
             proj.appendingPathComponent("main.out"),
             proj.appendingPathComponent("main.toc"),
-            proj.appendingPathComponent("main.bbl"),
             proj.appendingPathComponent("main.blg"),
             proj.appendingPathComponent("main.run.xml"),
             sub.appendingPathComponent("intro.aux")
@@ -532,5 +535,195 @@ struct LumenTexTests {
             isDirty: true
         )
         #expect(actNoSpam == .unchanged)
+    }
+}
+
+extension LumenTexTests {
+    @Test func saveRejectsConflictsAndDeletedFiles() throws {
+        let dir = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("paper.tex")
+        try "one".write(to: file, atomically: true, encoding: .utf8)
+        try DocumentWriter.save("two", to: file, expecting: "one")
+        #expect(throws: DocumentWriter.Conflict.self) {
+            try DocumentWriter.save("new", to: file, expecting: "one")
+        }
+        #expect(try String(contentsOf: file, encoding: .utf8) == "two")
+        try FileManager.default.removeItem(at: file)
+        #expect(throws: (any Error).self) {
+            try DocumentWriter.save("new", to: file, expecting: "two")
+        }
+    }
+
+    @Test func sameSizeQuickEditsReachStaging() throws {
+        let dir = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let project = dir.appendingPathComponent("source")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let file = project.appendingPathComponent("main.tex")
+        let engine = ShadowBuildEngine(cacheBaseURL: dir.appendingPathComponent("cache"))
+        for (text, delta) in [("AAA", 0.0), ("BBB", 0.2), ("CCC", 0.2)] {
+            try text.write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1700000000 + delta)], ofItemAtPath: file.path)
+            let stage = try engine.syncProjectToStaging(projectRoot: project, mainTexRelativePath: "main.tex")
+            #expect(try String(contentsOf: stage.appendingPathComponent("main.tex"), encoding: .utf8) == text)
+        }
+    }
+
+    @Test func failedBuildPreservesPublishedPDF() throws {
+        let dir = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = dir.appendingPathComponent("paper #1")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let main = root.appendingPathComponent("main.tex")
+        let pdf = root.appendingPathComponent("main.pdf")
+        let engine = ShadowBuildEngine(cacheBaseURL: dir.appendingPathComponent("cache"))
+        try "source".write(to: main, atomically: true, encoding: .utf8)
+        try "good".write(to: pdf, atomically: true, encoding: .utf8)
+        func tool(_ name: String, _ body: String) throws {
+            let url = dir.appendingPathComponent(name)
+            try ("#!/bin/sh\n" + body + "\n").write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        try tool("biber", "exit 1")
+        for script in ["echo bad > main.pdf; exit 1", "exit 0", "echo bad > main.pdf; touch main.bcf"] {
+            try tool("pdflatex", script)
+            let result = engine.compile(projectRoot: root, mainTexURL: main, engine: .pdflatex, customTeXBinPath: dir.path)
+            #expect(!result.success)
+            #expect(result.outputPDFURL == nil)
+            #expect(try String(contentsOf: pdf, encoding: .utf8) == "good")
+        }
+    }
+
+    @Test func realTeXFailureKeepsLastGoodPDF() throws {
+        guard let path = TeXEnvironment.shared.findExecutable("pdflatex") else { return }
+        let dir = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = dir.appendingPathComponent("paper #1")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let main = root.appendingPathComponent("main.tex")
+        let pdf = root.appendingPathComponent("main.pdf")
+        let engine = ShadowBuildEngine(cacheBaseURL: dir.appendingPathComponent("cache"))
+        func build(_ body: String) throws -> BuildResult {
+            try (#"\documentclass{article}\begin{document}"# + body + #"\end{document}"#).write(to: main, atomically: true, encoding: .utf8)
+            return engine.compile(projectRoot: root, mainTexURL: main, engine: .pdflatex,
+                                  customTeXBinPath: URL(fileURLWithPath: path).deletingLastPathComponent().path)
+        }
+        let good = try build("Good")
+        try #require(good.success)
+        let original = try Data(contentsOf: pdf)
+        let bad = try build(#"Bad \nonexistentcommand"#)
+        #expect(!bad.success)
+        #expect(bad.stagingPDFURL != nil)
+        #expect(try Data(contentsOf: pdf) == original)
+    }
+}
+
+extension LumenTexTests {
+    @Test func incrementalHighlightMatchesFullFormatting() throws {
+        let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let theme = EditorTheme.resolve(.autoSystem, systemIsDark: false)
+        let highlighter = SyntaxHighlighter.shared
+        for (old, new, local) in [
+            ("α\nOld 😀 \\cite{key}\nLast", "α\nNew 😀 \\cite{key}\nLast", true),
+            ("First\n\\[\nold\n\\]\nEnd", "First\n\\[\nnew\n\\]\nEnd", false),
+            ("a\n\\section{Title\nold\nend}\nb", "a\n\\section{Title\nnew\nend}\nb", false)
+        ] {
+            let range = SyntaxHighlighter.affectedRange(previous: old, current: new)
+            #expect((range.length < (new as NSString).length) == local)
+            let storage = NSTextStorage(string: old)
+            highlighter.applyHighlighting(to: storage, kind: .latex, font: font, theme: theme)
+            let location = (old as NSString).range(of: "old", options: .caseInsensitive)
+            storage.replaceCharacters(in: location, with: (new as NSString).substring(with: location))
+            highlighter.applyHighlighting(to: storage, kind: .latex, font: font, theme: theme, range: range)
+            let full = NSTextStorage(string: new)
+            highlighter.applyHighlighting(to: full, kind: .latex, font: font, theme: theme)
+            #expect(storage.isEqual(to: full))
+        }
+    }
+
+    @Test func indexTracksChangesAndRemovals() throws {
+        let dir = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let index = ProjectIndex()
+        let tex = dir.appendingPathComponent("main.tex")
+        let bib = dir.appendingPathComponent("refs.bib")
+        try #"\label{a}"#.write(to: tex, atomically: true, encoding: .utf8)
+        try "@article{abc,title={Title}}".write(to: bib, atomically: true, encoding: .utf8)
+        let first = index.refresh(root: dir)
+        #expect(first.sources == ["main"])
+        #expect(first.citations.first?.key == "abc")
+        #expect(first.labels == ["a"])
+        try FileManager.default.removeItem(at: bib)
+        try #"\label{b}"#.write(to: tex, atomically: true, encoding: .utf8)
+        let next = index.refresh(root: dir, invalidating: [tex])
+        #expect(next.citations.isEmpty)
+        #expect(next.labels == ["b"])
+        for path in ["main.pdf", ".git/old.tex", "main.aux", "main.synctex.gz"] {
+            #expect(!ProjectEvents.isInput(dir.appendingPathComponent(path), root: dir, main: tex))
+        }
+        for path in ["main.tex", "images/test.pdf", "refs.bib", "chapter/sec.tex"] {
+            #expect(ProjectEvents.isInput(dir.appendingPathComponent(path), root: dir, main: tex))
+        }
+    }
+
+    @Test func realBibTeXCacheInvalidation() throws {
+        guard let path = TeXEnvironment.shared.findExecutable("pdflatex"),
+              TeXEnvironment.shared.findExecutable("bibtex") != nil else { return }
+        let dir = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = dir.appendingPathComponent("paper")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let main = root.appendingPathComponent("main.tex")
+        let bib = root.appendingPathComponent("refs.bib")
+        let engine = ShadowBuildEngine(cacheBaseURL: dir.appendingPathComponent("cache"))
+        try #"\documentclass{article}\begin{document}\cite{test}\bibliographystyle{plain}\bibliography{refs}\end{document}"#
+            .write(to: main, atomically: true, encoding: .utf8)
+        for (title, hit) in [("First", false), ("First", true), ("Other", false)] {
+            try "@book{test,author={A. Writer},title={\(title)},publisher={P},year={2026}}"
+                .write(to: bib, atomically: true, encoding: .utf8)
+            let result = engine.compile(projectRoot: root, mainTexURL: main, engine: .pdflatex,
+                                        customTeXBinPath: URL(fileURLWithPath: path).deletingLastPathComponent().path)
+            try #require(result.success)
+            #expect(result.logOutput.contains("Bibliography up to date") == hit)
+            let bbl = result.stagingDirectory.appendingPathComponent("main.bbl")
+            #expect(try String(contentsOf: bbl, encoding: .utf8).contains(title))
+        }
+    }
+
+    @Test @MainActor func fileEventsObserveAtomicSave() async throws {
+        let root = try makeTempRoot().resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var seen = false
+        let watcher = try #require(ProjectEvents(root: root) { changes, _ in
+            if changes.contains(where: { $0.lastPathComponent == "main.tex" }) { seen = true }
+        })
+        try "test".write(to: root.appendingPathComponent("main.tex"), atomically: true, encoding: .utf8)
+        for _ in 0..<50 where !seen { try await Task.sleep(nanoseconds: 100_000_000) }
+        withExtendedLifetime(watcher) { #expect(seen) }
+    }
+}
+
+extension LumenTexTests {
+    @Test func cancellationPreventsPublication() throws {
+        let dir = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = dir.appendingPathComponent("paper")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let main = root.appendingPathComponent("main.tex")
+        let pdf = root.appendingPathComponent("main.pdf")
+        let compiler = dir.appendingPathComponent("pdflatex")
+        try "source".write(to: main, atomically: true, encoding: .utf8)
+        try "good".write(to: pdf, atomically: true, encoding: .utf8)
+        try "#!/bin/sh\necho '%PDF-1.4' > main.pdf\necho started-now\nexec sleep 2\n"
+            .write(to: compiler, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: compiler.path)
+        let engine = ShadowBuildEngine(cacheBaseURL: dir.appendingPathComponent("cache"))
+        let result = engine.compile(projectRoot: root, mainTexURL: main, engine: .pdflatex, customTeXBinPath: dir.path) {
+            if $0.contains("started-now") { engine.cancelCurrentBuild() }
+        }
+        #expect(!result.success)
+        #expect(result.summaryMessage == "Build cancelled")
+        #expect(try String(contentsOf: pdf, encoding: .utf8) == "good")
     }
 }

@@ -12,7 +12,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private let uiSizeStepper = NSStepper()
     private let uiSizeLabel = NSTextField(labelWithString: "")
     private let softWrapCheck = NSButton(checkboxWithTitle: "Soft wrap long lines", target: nil, action: nil)
-    private let compileOnSaveCheck = NSButton(checkboxWithTitle: "Automatically compile on Save (⌘S)", target: nil, action: nil)
+    private let compileOnSaveCheck = NSButton(checkboxWithTitle: "Auto-compile on save and external changes", target: nil, action: nil)
     private let spellCheckBox = NSButton(checkboxWithTitle: "LaTeX-aware spell check (ignores commands, math & citations)", target: nil, action: nil)
     private let toolsTable = NSTableView()
     private var toolStatuses: [TeXToolStatus] = []

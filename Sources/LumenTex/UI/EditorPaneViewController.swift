@@ -78,6 +78,9 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private var diagnostics: [BuildDiagnostic] = []
     private var searchMatches: [NSRange] = []
     private var currentMatchIndex: Int? = nil
+    private let syntaxQueue = DispatchQueue(label: "com.lumentex.syntax", qos: .userInitiated)
+    private var highlightedText = ""
+    private var syntaxRevision = 0
     private var highlightDebounceWorkItem: DispatchWorkItem?
     private var analysisDebounceWorkItem: DispatchWorkItem?
     private var isProgrammaticTextChange = false
@@ -522,8 +525,11 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         EditorTheme.resolve(AppSettings.shared.editorThemeID, systemIsDark: isSystemDarkMode())
     }
 
-    private func applySyntaxHighlightingNow() {
+    private func applySyntaxHighlightingNow(range: NSRange? = nil, matches: [[NSRange]]? = nil) {
+        syntaxRevision += 1
+        highlightDebounceWorkItem?.cancel()
         guard let storage = textView.textStorage, let tab = activeTab else { return }
+        highlightedText = storage.string
         let selected = textView.selectedRange()
         let undoMgr = textView.undoManager
         let theme = currentEditorTheme()
@@ -532,7 +538,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             to: storage,
             kind: tab.kind,
             font: currentEditorFont(),
-            theme: theme
+            theme: theme, range: range, matches: matches
         )
         undoMgr?.enableUndoRegistration()
         if NSMaxRange(selected) <= (storage.string as NSString).length {
@@ -546,11 +552,25 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     private func scheduleSyntaxHighlighting() {
         highlightDebounceWorkItem?.cancel()
+        guard let tab = activeTab else { return }
+        syntaxRevision += 1
+        let revision = syntaxRevision, previous = highlightedText, current = textView.string, kind = tab.kind
         let work = DispatchWorkItem { [weak self] in
-            self?.applySyntaxHighlightingNow()
+            let ns = current as NSString
+            let range = kind == .latex ? SyntaxHighlighter.affectedRange(previous: previous, current: current)
+                : NSRange(location: 0, length: ns.length)
+            let fragment = ns.substring(with: range)
+            let matches = SyntaxHighlighter.shared.rules(for: kind).map {
+                $0.regex.matches(in: fragment, range: NSRange(location: 0, length: range.length)).map(\.range)
+            }
+            DispatchQueue.main.async {
+                guard let self, self.syntaxRevision == revision, self.activeTab === tab,
+                      self.textView.string.utf8.elementsEqual(current.utf8) else { return }
+                self.applySyntaxHighlightingNow(range: range, matches: matches)
+            }
         }
         highlightDebounceWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        syntaxQueue.asyncAfter(deadline: .now() + 0.08, execute: work)
     }
 
     // MARK: - Tab & File Management
@@ -659,7 +679,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             let result = alert.runModal()
             if result == .alertThirdButtonReturn { return }
             if result == .alertFirstButtonReturn {
-                _ = saveTab(tab)
+                guard saveTab(tab) else { return }
             }
         }
 
@@ -715,7 +735,17 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         panel.beginSheetModal(for: win) { [weak self] response in
             guard response == .OK, let url = panel.url, let self = self else { return }
             do {
-                try tab.content.write(to: url, atomically: true, encoding: .utf8)
+                if url.standardizedFileURL == tab.url {
+                    guard self.saveTab(tab) else { return }
+                } else {
+                    guard !self.openTabs.contains(where: { $0.url == url.standardizedFileURL }) else {
+                        let alert = NSAlert()
+                        alert.messageText = "Close the destination tab before replacing it."
+                        alert.runModal()
+                        return
+                    }
+                    try tab.content.write(to: url, atomically: true, encoding: .utf8)
+                }
                 tab.url = url.standardizedFileURL
                 tab.savedContent = tab.content
                 tab.lastDiskFingerprint = FileFingerprint.capture(at: tab.url)
@@ -754,11 +784,19 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     private func saveTab(_ tab: EditorDocumentTab) -> Bool {
         do {
-            try tab.content.write(to: tab.url, atomically: true, encoding: .utf8)
+            try DocumentWriter.save(tab.content, to: tab.url, expecting: tab.savedContent)
             tab.savedContent = tab.content
             tab.lastDiskFingerprint = FileFingerprint.capture(at: tab.url)
             tab.lastPromptedFingerprint = nil
             return true
+        } catch DocumentWriter.Conflict.changed {
+            let alert = NSAlert()
+            alert.messageText = "The file has changed on disk."
+            alert.informativeText = "Your edits are still open. Use Save As to keep a separate copy, or reload the disk version."
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            tab.lastPromptedFingerprint = nil
+            return false
         } catch {
             NSAlert(error: error).runModal()
             return false
@@ -811,7 +849,9 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             let savedSel = textView.selectedRange()
 
             isProgrammaticTextChange = true
+            textView.unfoldAll()
             textView.string = newContent
+            textView.undoManager?.removeAllActions()
             applySyntaxHighlightingNow()
             let len = (newContent as NSString).length
             let clampedLoc = min(savedSel.location, len)
@@ -839,17 +879,18 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         alert.alertStyle = .informational
         alert.messageText = "\"\(tab.url.lastPathComponent)\" was modified outside LumenTex"
         alert.informativeText = "This file has unsaved edits in LumenTex and a newer version was saved on disk. Reloading will replace your unsaved changes."
-        alert.addButton(withTitle: "Reload from Disk")
         alert.addButton(withTitle: "Keep My Changes")
+        alert.addButton(withTitle: "Reload from Disk")
 
         alert.beginSheetModal(for: win) { [weak self] response in
             guard let self = self else { return }
             self.isShowingExternalConflictPrompt = false
-            if response == .alertFirstButtonReturn {
+            guard self.openTabs.indices.contains(tabIndex), self.openTabs[tabIndex] === tab, FileFingerprint.capture(at: tab.url) == fingerprint else { return }
+            if response == .alertSecondButtonReturn {
                 self.applyExternalReload(to: tab, tabIndex: tabIndex, newContent: newContent, fingerprint: fingerprint)
             } else {
                 // Remember disk fingerprint so we don't re-prompt until another external change occurs
-                tab.lastDiskFingerprint = fingerprint
+                tab.lastPromptedFingerprint = fingerprint
             }
         }
     }
@@ -934,6 +975,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         if wasDirty != tab.isDirty {
             rebuildTabBar()
         }
+        spellGeneration += 1
         scheduleSyntaxHighlighting()
         scheduleAnalysisAndDecorations()
         gutterView.invalidate()
@@ -1274,14 +1316,20 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     private func scheduleAnalysisAndDecorations() {
         analysisDebounceWorkItem?.cancel()
+        guard let tab = activeTab else { return }
+        let text = textView.string, kind = tab.kind
         let work = DispatchWorkItem { [weak self] in
-            self?.refreshFoldRegionsAndDecorations()
+            let regions = kind == .latex ? LaTeXIntelligence.shared.detectFoldRegions(in: text) : []
+            DispatchQueue.main.async {
+                guard let self, self.activeTab === tab, self.textView.string.utf8.elementsEqual(text.utf8) else { return }
+                self.refreshFoldRegionsAndDecorations(precomputed: regions)
+            }
         }
         analysisDebounceWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: work)
+        syntaxQueue.asyncAfter(deadline: .now() + 0.30, execute: work)
     }
 
-    public func refreshFoldRegionsAndDecorations() {
+    public func refreshFoldRegionsAndDecorations(precomputed: [FoldRegion]? = nil) {
         guard let tab = activeTab, let lm = textView.layoutManager else {
             gutterView.foldRegionsByStartLine = [:]
             gutterView.diagnosticsByLine = [:]
@@ -1295,7 +1343,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
         // 1. Code folding regions
         if tab.kind == .latex {
-            let regions = LaTeXIntelligence.shared.detectFoldRegions(in: source)
+            let regions = precomputed ?? LaTeXIntelligence.shared.detectFoldRegions(in: source)
             textView.updateFoldRegions(regions)
             gutterView.foldRegionsByStartLine = textView.foldRegionsByStartLine
             gutterView.foldedStartLines = textView.foldedStartLines

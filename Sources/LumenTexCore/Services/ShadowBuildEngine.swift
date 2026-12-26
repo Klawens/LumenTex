@@ -50,7 +50,7 @@ public final class ShadowBuildEngine {
     }
 
     /// One-click cleanup: removes both the local shadow build cache AND all residual compiled files
-    /// (`.aux`, `.log`, `.fdb_latexmk`, `.fls`, `.synctex.gz`, `.out`, `.toc`, `.bbl`, `.blg`, `.bcf`, etc.)
+    /// whose base name matches a sibling TeX source.
     /// inside `projectRoot`, while strictly preserving `.tex`, `.bib`, `.pdf`, `.sty`, `.cls`, figures, and `.git`.
     /// Returns the list of removed residual file URLs from `projectRoot` and whether a shadow cache existed.
     @discardableResult
@@ -80,7 +80,10 @@ public final class ShadowBuildEngine {
                     }
                     continue
                 }
-                if FileKind.isBuildArtifact(fileURL) {
+                let suffixes = [".aux", ".log", ".fdb_latexmk", ".fls", ".synctex.gz", ".out", ".toc", ".blg", ".run.xml", ".bcf", ".lof", ".lot"]
+                guard let suffix = suffixes.first(where: { name.lowercased().hasSuffix($0) }) else { continue }
+                let source = fileURL.deletingLastPathComponent().appendingPathComponent(String(name.dropLast(suffix.count)) + ".tex")
+                if fm.fileExists(atPath: source.path) {
                     try fm.removeItem(at: fileURL)
                     removed.append(fileURL)
                 }
@@ -95,7 +98,7 @@ public final class ShadowBuildEngine {
         isCancelled = true
         let proc = activeProcess
         lock.unlock()
-        proc?.terminate()
+        if let proc, proc.isRunning { proc.terminate() }
     }
 
     /// Incrementally mirrors the project folder into the clean local staging folder,
@@ -170,7 +173,7 @@ public final class ShadowBuildEngine {
             let relPath = String(fileStdPath.dropFirst(rootPath.count))
 
             // Skip transient TeX build artifacts from the cloud folder so stale/locked aux files don't interfere
-            if FileKind.isBuildArtifact(fileURL) {
+            if FileKind.isBuildArtifact(fileURL) && !["bbl", "ist"].contains(fileURL.pathExtension.lowercased()) {
                 continue
             }
 
@@ -196,7 +199,8 @@ public final class ShadowBuildEngine {
                let srcDate = values?.contentModificationDate,
                let destDate = destVals.contentModificationDate,
                srcSize == destSize,
-               abs(srcDate.timeIntervalSince(destDate)) < 0.5 {
+               srcDate == destDate,
+               (srcSize > 8_388_608 && ["png","jpg","jpeg","pdf","tiff"].contains(fileURL.pathExtension.lowercased()) || fm.contentsEqual(atPath: fileURL.path, andPath: destURL.path)) {
                 needsCopy = false
             }
 
@@ -335,36 +339,54 @@ public final class ShadowBuildEngine {
         let stagingPDFURL = stagingWorkDir.appendingPathComponent("\(mainBaseName).pdf")
         let realPDFURL = stdMain.deletingLastPathComponent().appendingPathComponent("\(mainBaseName).pdf")
 
-        // Remove stale PDF in staging if we want accurate success check?
-        // Actually keep timestamp comparison or check exit code + file existence.
-        let beforeModDate = (try? FileManager.default.attributesOfItem(atPath: stagingPDFURL.path)[.modificationDate]) as? Date
-
+        let fm = FileManager.default
+        // A previous PDF must never count as output of a new run.
+        if fm.fileExists(atPath: stagingPDFURL.path) {
+            do { try fm.removeItem(at: stagingPDFURL) }
+            catch {
+                appendLog("Unable to clear stale preview: \(error.localizedDescription)\n")
+                return BuildResult(success: false, engine: engine, mainTexURL: stdMain, outputPDFURL: nil,
+                    stagingDirectory: stagingSrc, stagingMainTexRelativePath: mainRelPath, stagingPDFURL: nil,
+                    logOutput: combinedLog, diagnostics: [], duration: Date().timeIntervalSince(startTime),
+                    summaryMessage: "Cannot prepare PDF output")
+            }
+        }
         var exitCode: Int32 = 0
 
         switch engine {
         case .pdflatex, .xelatex, .lualatex:
             let texArgs = ["-synctex=1", "-interaction=nonstopmode", "-file-line-error", mainFileName]
             appendLog("\n--- Pass 1: \(engine.executableName) \(mainFileName) ---\n")
+            // Biber control files refer to the current preamble only.
+            let bcfURL = stagingWorkDir.appendingPathComponent("\(mainBaseName).bcf")
+            if fm.fileExists(atPath: bcfURL.path) { try? fm.removeItem(at: bcfURL) }
             let p1 = runProcess(executable: enginePath, arguments: texArgs, workingDirectory: stagingWorkDir, environment: env, onOutput: appendLog)
             exitCode = p1.exitCode
 
-            if !wasCancelled() {
+            if exitCode == 0 && !wasCancelled() {
                 var ranBib = false
-                let bcfURL = stagingWorkDir.appendingPathComponent("\(mainBaseName).bcf")
                 let auxURL = stagingWorkDir.appendingPathComponent("\(mainBaseName).aux")
-
-                if FileManager.default.fileExists(atPath: bcfURL.path),
-                   let biberPath = texEnv.findExecutable("biber", customPath: customTeXBinPath) {
-                    appendLog("\n--- Bibliography: biber \(mainBaseName) ---\n")
-                    _ = runProcess(executable: biberPath, arguments: [mainBaseName], workingDirectory: stagingWorkDir, environment: env, onOutput: appendLog)
-                    ranBib = true
-                } else if let auxText = try? String(contentsOf: auxURL, encoding: .utf8),
-                          auxText.contains("\\bibdata{"),
-                          auxText.contains("\\citation{"),
-                          let bibtexPath = texEnv.findExecutable("bibtex", customPath: customTeXBinPath) {
-                    appendLog("\n--- Bibliography: bibtex \(mainBaseName) ---\n")
-                    _ = runProcess(executable: bibtexPath, arguments: [mainBaseName], workingDirectory: stagingWorkDir, environment: env, onOutput: appendLog)
-                    ranBib = true
+                let aux = (try? String(contentsOf: auxURL, encoding: .utf8)) ?? ""
+                let tool = fm.fileExists(atPath: bcfURL.path) ? "biber" :
+                    (aux.contains("\\bibdata{") && aux.contains("\\citation{") ? "bibtex" : nil)
+                if let tool {
+                    guard let path = texEnv.findExecutable(tool, customPath: customTeXBinPath) else {
+                        appendLog("! Missing bibliography tool: \(tool)\n")
+                        exitCode = 1
+                        break
+                    }
+                    let cache = BibliographyCache(root: stagingSrc, work: stagingWorkDir, base: mainBaseName,
+                                                  tool: path, control: tool == "biber" ? bcfURL : auxURL)
+                    if cache.isCurrent {
+                        appendLog("Bibliography up to date (\(tool))\n")
+                    } else {
+                        appendLog("\n--- Bibliography: \(tool) \(mainBaseName) ---\n")
+                        exitCode = runProcess(executable: path, arguments: [mainBaseName], workingDirectory: stagingWorkDir,
+                                              environment: env, onOutput: appendLog).exitCode
+                        guard exitCode == 0 else { break }
+                        ranBib = true
+                        if !wasCancelled() { cache.record() }
+                    }
                 }
 
                 let maxExtraPasses = ranBib ? 2 : (needsRerun(log: p1.output) ? 2 : 0)
@@ -374,6 +396,7 @@ public final class ShadowBuildEngine {
                         appendLog("\n--- Pass \(pass): \(engine.executableName) \(mainFileName) ---\n")
                         let pNext = runProcess(executable: enginePath, arguments: texArgs, workingDirectory: stagingWorkDir, environment: env, onOutput: appendLog)
                         exitCode = pNext.exitCode
+                        if exitCode != 0 { break }
                         if !ranBib && !needsRerun(log: pNext.output) {
                             break
                         }
@@ -424,14 +447,15 @@ public final class ShadowBuildEngine {
 
         // Copy only the compiled PDF back atomically to the real project directory (keeps iCloud/Google Drive clean!)
         var copiedPDFURL: URL? = nil
-        let fm = FileManager.default
-        if fm.fileExists(atPath: stagingPDFURL.path) {
-            let afterModDate = (try? fm.attributesOfItem(atPath: stagingPDFURL.path)[.modificationDate]) as? Date
+        if exitCode == 0 && !diagnostics.contains(where: { $0.severity == .error }),
+           fm.fileExists(atPath: stagingPDFURL.path) {
             let fileSize = ((try? fm.attributesOfItem(atPath: stagingPDFURL.path)[.size]) as? NSNumber)?.intValue ?? 0
-            let pdfUpdated = (beforeModDate == nil) || (afterModDate != beforeModDate) || (exitCode == 0)
-            if fileSize > 0 && pdfUpdated {
+            if fileSize > 0 {
                 do {
                     let pdfData = try Data(contentsOf: stagingPDFURL)
+                    guard pdfData.starts(with: Data("%PDF-".utf8)), !wasCancelled() else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
                     try pdfData.write(to: realPDFURL, options: .atomic)
                     copiedPDFURL = realPDFURL
                     appendLog("\n✓ Copied compiled PDF to: \(realPDFURL.path)\n")
@@ -451,10 +475,9 @@ public final class ShadowBuildEngine {
             summary = warnCount > 0
                 ? String(format: "Built in %.1fs (%d warning%@)", elapsed, warnCount, warnCount == 1 ? "" : "s")
                 : String(format: "Built in %.1fs", elapsed)
-        } else if copiedPDFURL != nil {
-            summary = String(format: "Built with %d error%@ (%.1fs)", max(errCount, 1), errCount == 1 ? "" : "s", elapsed)
+
         } else {
-            summary = String(format: "Build failed (%d error%@)", max(errCount, 1), errCount == 1 ? "" : "s")
+            summary = errCount == 0 ? "Build failed — see build log" : String(format: "Build failed (%d error%@)", errCount, errCount == 1 ? "" : "s")
         }
 
         appendLog("\n=== \(summary) ===\n")
@@ -501,6 +524,9 @@ public final class ShadowBuildEngine {
         customTeXBinPath: String? = nil,
         onLogChunk: ((String) -> Void)? = nil
     ) -> (success: Bool, installedPackages: [String], log: String) {
+        lock.lock()
+        isCancelled = false
+        lock.unlock()
         let texEnv = TeXEnvironment.shared
         guard let tlmgrPath = texEnv.findExecutable("tlmgr", customPath: customTeXBinPath) else {
             let msg = "tlmgr not found. Please install the missing packages via your TeX Live manager.\n"
@@ -646,47 +672,32 @@ public final class ShadowBuildEngine {
         process.standardInput = FileHandle.nullDevice
 
         var output = ""
-        let outputLock = NSLock()
-
-        pipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            let chunk = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
-            outputLock.lock()
-            output += chunk
-            outputLock.unlock()
-            onOutput(chunk)
+        // One reader drains the pipe before waiting. Keep log parsing ordered.
+        defer {
+            lock.lock()
+            if activeProcess === process { activeProcess = nil }
+            lock.unlock()
         }
-
-        lock.lock()
-        activeProcess = process
-        lock.unlock()
-
         do {
             try process.run()
+            lock.lock()
+            activeProcess = process
+            let cancelled = isCancelled
+            lock.unlock()
+            if cancelled && process.isRunning { process.terminate() }
+            while true {
+                let data = pipe.fileHandleForReading.availableData
+                if data.isEmpty { break }
+                let chunk = String(decoding: data, as: UTF8.self)
+                output += chunk
+                onOutput(chunk)
+            }
             process.waitUntilExit()
         } catch {
             let msg = "Failed to launch \(executable): \(error.localizedDescription)\n"
             onOutput(msg)
-            output += msg
-            return (-1, output)
+            return (-1, output + msg)
         }
-
-        pipe.fileHandleForReading.readabilityHandler = nil
-        let remaining = pipe.fileHandleForReading.readDataToEndOfFile()
-        if !remaining.isEmpty {
-            let chunk = String(data: remaining, encoding: .utf8) ?? String(data: remaining, encoding: .isoLatin1) ?? ""
-            outputLock.lock()
-            output += chunk
-            outputLock.unlock()
-            onOutput(chunk)
-        }
-
-        lock.lock()
-        if activeProcess === process {
-            activeProcess = nil
-        }
-        lock.unlock()
 
         return (process.terminationStatus, output)
     }
@@ -767,7 +778,7 @@ public final class ShadowBuildEngine {
                 if !seenKeys.contains(key) {
                     seenKeys.insert(key)
                     diagnostics.append(BuildDiagnostic(
-                        severity: .error,
+                        severity: msg.contains("Warning:") ? .warning : .error,
                         fileURL: remapped.url,
                         fileDisplay: remapped.display,
                         line: lineNum,

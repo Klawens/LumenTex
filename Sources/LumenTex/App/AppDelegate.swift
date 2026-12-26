@@ -31,6 +31,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         rebuildRecentProjectsMenu()
     }
 
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard mainWindowController?.confirmLeavingProject() != false else { return .terminateCancel }
+        return .terminateNow
+    }
+
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
@@ -137,6 +142,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let buildMenuItem = NSMenuItem()
         let buildMenu = NSMenu(title: "Build")
         buildMenu.addItem(withTitle: "Compile / Stop", action: #selector(compileOrStop), keyEquivalent: "b")
+        buildMenu.addItem(withTitle: "Preview Failed Build PDF", action: #selector(previewFailure), keyEquivalent: "")
         let cleanRebuild = buildMenu.addItem(withTitle: "Clean & Recompile", action: #selector(cleanAndRecompile), keyEquivalent: "b")
         cleanRebuild.keyEquivalentModifierMask = [.command, .option]
         buildMenu.addItem(withTitle: "Jump to PDF (SyncTeX)", action: #selector(forwardSync), keyEquivalent: "j")
@@ -333,6 +339,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func findPrevious() {
         mainWindowController.performContextAwareFindPrevious()
     }
+
+    @objc private func previewFailure() { mainWindowController.previewFailure() }
 
     @objc private func compileOrStop() {
         mainWindowController.compileOrStop()

@@ -70,3 +70,24 @@ public enum ExternalChangeEvaluator {
         }
     }
 }
+
+public enum DocumentWriter {
+    public enum Conflict: Error { case changed }
+
+    /// Compare the actual text inside the coordinated write, including metadata-preserving edits.
+    public static func save(_ text: String, to url: URL, expecting baseline: String) throws {
+        var coordinationError: NSError?
+        var failure: Error?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
+            do {
+                let data = try Data(contentsOf: target)
+                let disk = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+                guard let disk, disk.utf8.elementsEqual(baseline.utf8) || disk.utf8.elementsEqual(text.utf8)
+                else { throw Conflict.changed }
+                try text.write(to: target, atomically: true, encoding: .utf8)
+            } catch { failure = error }
+        }
+        if let failure { throw failure }
+        if let coordinationError { throw coordinationError }
+    }
+}
