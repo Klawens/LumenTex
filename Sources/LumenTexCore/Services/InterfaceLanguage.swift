@@ -356,6 +356,47 @@ Branch and send|新建分支并发送|分岐して送信|분기하여 보내기|
 Retry   ⌘↩|重试   ⌘↩|再試行   ⌘↩|재시도   ⌘↩|Erneut   ⌘↩
 %@ sources|%@ 个源文件|%@ ファイル|소스 %@개|%@ Dateien
 %@ characters|%@ 个字符|%@ 文字|%@자|%@ Zeichen
+Waiting for the other client to release this conversation. Your draft will not be sent automatically.|正在等待其他客户端释放对话。草稿不会自动发送。|接続の解放待ちです。下書きは自動送信されません。|다른 앱의 연결 해제를 기다립니다. 초안은 자동 전송되지 않습니다.|Warte auf Freigabe. Der Entwurf wird nicht automatisch gesendet.
+The linked conversation is unavailable. Choose another conversation.|绑定的对话已不可用，请重新选择。|接続した会話が見つかりません。別の会話を選んでください。|연결된 대화를 찾을 수 없습니다. 다른 대화를 선택하세요.|Der verknüpfte Chat ist nicht verfügbar. Bitte neu auswählen.
+This branch is unavailable. Reconnect to the original conversation? Your draft will not be sent.|当前分支不可用。可重新连接原对话，草稿不会自动发送。|分岐が見つかりません。元の会話に接続できます。下書きは送信されません。|분기를 찾을 수 없습니다. 원래 대화에 다시 연결해도 초안은 전송되지 않습니다.|Zweig nicht verfügbar. Zum ursprünglichen Chat zurückkehren? Der Entwurf wird nicht gesendet.
+This model does not support that reasoning effort. Reconnect and choose another level.|当前模型不支持此推理强度，请重连后重新选择。|この推論レベルは未対応です。再接続して選び直してください。|지원되지 않는 추론 수준입니다. 다시 연결하고 선택하세요.|Diese Denkstufe ist nicht verfügbar. Neu verbinden und wählen.
+Reconnect original|重新连接原对话|元の会話に再接続|원래 대화에 다시 연결|Zum ursprünglichen Chat
+Conversation handoff|对话交接|会話の引き継ぎ|대화 인계|Chat übernehmen
+One-click handoff|一键接管|自動で引き継ぐ|원클릭 인계|Direkt übernehmen
+Manual handoff|手动接管|手動で引き継ぐ|수동 인계|Manuell übernehmen
+Retry restoration|重试恢复|復元を再試行|복원 재시도|Erneut wiederherstellen
+Allow one-click handoff?|允许一键接管？|自動で引き継ぎますか？|원클릭 인계를 허용할까요?|Direkte Übernahme erlauben?
+On your click, LumenTex opens the linked ChatGPT conversation, copies its deep link to the clipboard to verify the ID, then archives and restores it. This may change its sidebar position. Your draft is not sent.|点击后，LumenTex 会打开已绑定的 ChatGPT 对话，将对话链接复制到剪贴板以核对 ID，再归档并恢复。侧栏位置可能变化。不会发送草稿。|ChatGPT で会話を開き、リンクをクリップボードにコピーして ID を照合し、アーカイブ後に復元します。表示位置が変わる場合があります。下書きは送信しません。|연결된 대화를 열고 링크를 클립보드에 복사해 ID를 확인한 뒤 보관하고 복원합니다. 위치가 바뀔 수 있으며 초안은 보내지 않습니다.|LumenTex öffnet den Chat, kopiert den Link zur ID-Prüfung in die Zwischenablage, archiviert den Chat und stellt ihn wieder her. Die Position kann sich ändern. Der Entwurf wird nicht gesendet.
+Enable LumenTex in Privacy & Security → Accessibility, then retry. Manual handoff needs no permission.|请在「隐私与安全性 → 辅助功能」允许 LumenTex 后重试。手动接管无需授权。|「プライバシーとセキュリティ → アクセシビリティ」で許可してください。手動なら許可は不要です。|개인정보 보호 및 보안 → 손쉬운 사용에서 허용하세요. 수동 모드는 권한이 필요 없습니다.|LumenTex unter Datenschutz und Sicherheit → Bedienungshilfen erlauben. Manuell ist keine Freigabe nötig.
+Verify the active chat link with Accessibility before archiving.|通过辅助功能核对当前对话链接，再归档并恢复。|会話のリンクを確認してからアーカイブします。|대화 링크를 확인한 후 보관합니다.|Chat-Link vor dem Archivieren über Bedienungshilfen prüfen.
+Open the linked chat and archive it with ⇧⌘A.|打开已绑定的对话，核对后按 ⇧⌘A 归档。|会話を確認して ⇧⌘A でアーカイブします。|대화를 확인하고 ⇧⌘A로 보관하세요.|Verknüpften Chat öffnen und mit ⇧⌘A archivieren.
+Checking conversation and related threads…|正在核对对话及下属会话…|会話と関連スレッドを確認中…|대화 및 하위 스레드 확인 중…|Chat und Unterhaltungen werden geprüft …
+Open the official ChatGPT desktop app first.|请先打开官方 ChatGPT 桌面应用。|公式 ChatGPT デスクトップアプリを開いてください。|공식 ChatGPT 데스크톱 앱을 먼저 여세요.|Zuerst die offizielle ChatGPT-App öffnen.
+Could not verify this conversation. Handoff stopped.|无法核对对话，已停止接管。|会話を確認できず、引き継ぎを停止しました。|대화를 확인할 수 없어 인계를 중지했습니다.|Chat nicht verifizierbar. Übernahme gestoppt.
+Wait for the current Codex turn to finish before handing off.|请等当前任务结束后再接管。|現在の処理が終わるまでお待ちください。|현재 작업 완료 후 다시 시도하세요.|Bitte zuerst den laufenden Auftrag abschließen.
+This conversation has related threads or a managed worktree. Handoff stopped.|此对话有关联会话或托管工作树，已停止接管。|関連スレッドまたは管理対象のワークツリーがあり、引き継ぎを停止しました。|관련 대화 또는 관리 작업 트리가 있어 중지했습니다.|Übernahme wegen verknüpfter Chats oder verwaltetem Worktree gestoppt.
+No archive was detected for this conversation. Nothing was sent.|未检测到目标对话归档。草稿未发送。|対象の会話はアーカイブされていません。未送信です。|대상 대화의 보관이 감지되지 않았습니다. 미전송 상태입니다.|Keine Archivierung dieses Chats erkannt. Nichts gesendet.
+Could not confirm restoration. Check Archived Chats or retry restoration.|未能确认恢复。请重试恢复，或检查 ChatGPT 已归档的对话。|復元を確認できません。再試行するかアーカイブを確認してください。|복원 여부를 확인하지 못했습니다. 보관함을 확인하거나 다시 시도하세요.|Wiederherstellung nicht bestätigt. Archiv prüfen oder erneut versuchen.
+Handoff cancelled. Nothing was sent.|已取消接管，草稿未发送。|引き継ぎを中止しました。未送信です。|인계 취소됨. 전송되지 않았습니다.|Übernahme abgebrochen. Nichts gesendet.
+Waiting for ChatGPT to archive %@. Confirm there if prompted.|正在等待 ChatGPT 归档「%@」。如有提示，请在桌面端确认。|「%@」のアーカイブを待機中。必要なら ChatGPT で確認してください。|ChatGPT에서 %@ 보관 대기 중입니다. 메시지가 나타나면 확인하세요.|Warte auf Archivierung von „%@“. Falls nötig in ChatGPT bestätigen.
+Check that ChatGPT shows %@, then press ⇧⌘A once. LumenTex will restore only this conversation.|请核对 ChatGPT 当前对话为「%@」，再按一次 ⇧⌘A 归档。LumenTex 只会恢复这条对话。|ChatGPT で「%@」を確認後、⇧⌘A でアーカイブしてください。この会話だけを復元します。|ChatGPT에서 %@ 대화를 확인한 후 ⇧⌘A를 한 번 누르세요. 이 대화만 복원됩니다.|In ChatGPT „%@“ prüfen und einmal ⇧⌘A drücken. Nur dieser Chat wird wiederhergestellt.
+Restoring the same conversation…|正在恢复并接管原对话…|元の会話を復元中…|원래 대화 복원 중…|Ursprünglichen Chat wiederherstellen …
+Connected. Closing this panel keeps the connection. Click the green status to release it.|已接管。关闭小窗后保持连接，点击绿色状态即可交还。|接続済み。パネルを閉じても接続を維持します。緑の表示をクリックして解除します。|연결됨. 창을 닫아도 연결을 유지합니다. 초록색 상태를 클릭해 해제하세요.|Verbunden. Die Verbindung bleibt beim Schließen des Panels bestehen. Zum Freigeben auf den grünen Status klicken.
+LumenTex connected|LumenTex 已接管|LumenTex 接続中|LumenTex 연결됨|LumenTex verbunden
+Release this conversation for the desktop app|释放写入权，让桌面端使用此对话|接続を解除してデスクトップアプリで使う|데스크톱 앱을 위해 연결 해제|Chat für Desktop-App freigeben
+Stop waiting|停止等待|待機を停止|대기 중지|Warten beenden
+Connect|接管对话|接続|연결|Verbinden
+Reasoning|推理强度|推論|추론|Denkaufwand
+Choose reasoning effort for the next message and follow-ups|选择下一条消息及后续对话的推理强度|次のメッセージ以降の推論レベル|다음 메시지부터 적용할 추론 수준|Denkaufwand für die nächsten Nachrichten
+Minimal|最低|最小|최소|Minimal
+None|无|なし|없음|Keine
+Low|低|低|낮음|Niedrig
+Medium|中|中|중간|Mittel
+High|高|高|높음|Hoch
+Extra high|极高|非常に高い|매우 높음|Sehr hoch
+Max|最大|最大|최대|Maximal
+Ultra|超高|超高|초고|Ultra
+Persistent|持续|持続|지속|Ausdauernd
 Connecting to Codex…|正在连接 Codex…|Codex に接続中…|Codex 연결 중…|Verbinde mit Codex …
 Waiting for Codex…|等待 Codex 回复…|Codex を待機中…|Codex 대기 중…|Warte auf Codex …
 Ask a question or describe the revision…|提问或描述修改要求…|質問または修正指示…|질문 또는 수정 요청…|Frage oder Änderungswunsch …

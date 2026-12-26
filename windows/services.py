@@ -16,7 +16,7 @@ import urllib.request
 import uuid
 import zipfile
 
-VERSION = "2.3.2"
+VERSION = "2.3.3"
 BASE = Path(__file__).resolve().parent
 REPO = "https://github.com/Klawens/LumenTex"
 HOST = "hk.wwszxc.tax"
@@ -309,7 +309,15 @@ def open_codex_thread(rpc, options, thread, branch, stop):
     raise WriterConflict()
 
 
-def codex(thread, branch, prompt, stop, emit, process_ref):
+def effort_options(models, model=None):
+    selected = next((m for m in models if model and m.get("model") == model), None)
+    if selected is None and not model:
+        selected = next((m for m in models if m.get("isDefault")), None)
+    return [item["reasoningEffort"] for item in (selected or {}).get("supportedReasoningEfforts", [])
+            if isinstance(item.get("reasoningEffort"), str) and item["reasoningEffort"]]
+
+
+def codex(thread, branch, prompt, stop, emit, process_ref, *, session=None, effort=None, levels_only=False):
     exe = shutil.which("codex.exe")
     if not exe:
         alt = list(
@@ -337,8 +345,20 @@ def codex(thread, branch, prompt, stop, emit, process_ref):
         "-c",
         "mcp_servers={}",
     ]
-    p = sp.Popen(args, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL, creationflags=NO_WINDOW)
-    process_ref.append(p)
+    # A dialog owns one writer. Search and capability queries are short-lived.
+    p = session.get("process") if session is not None else None
+    reuse = p is not None and p.poll() is None and thread and session["thread"] == thread and not branch
+    if not reuse:
+        if p is not None and p.poll() is None:
+            p.terminate()
+            p.wait()
+        if session is not None:
+            session.clear()
+        if stop.is_set():
+            raise InterruptedError("Codex stopped")
+        p = sp.Popen(args, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL, creationflags=NO_WINDOW)
+        process_ref.append(p)
+    retain = False
 
     def send(obj):
         p.stdin.write((json.dumps(obj) + "\n").encode())
@@ -367,18 +387,23 @@ def codex(thread, branch, prompt, stop, emit, process_ref):
                 return obj["result"]
 
     try:
-        rpc("initialize", {"clientInfo": {"name": "lumentex", "title": "LumenTex", "version": VERSION}})
-        send({"method": "initialized", "params": {}})
+        if not reuse:
+            rpc("initialize", {"clientInfo": {"name": "lumentex", "title": "LumenTex", "version": VERSION}})
+            send({"method": "initialized", "params": {}})
+        if levels_only:
+            models = rpc("model/list", {"limit": 100})["data"]
+            return models
         if prompt is None:
             return rpc("thread/list", {"limit": 60, "archived": False})["data"]
         options = {"sandbox": "read-only", "approvalPolicy": "never", "cwd": str(DATA)}
         if thread:
             options.update(threadId=thread, excludeTurns=True)
-        opened = open_codex_thread(rpc, options, thread, branch, stop)
+        opened = session["opened"] if reuse else open_codex_thread(rpc, options, thread, branch, stop)
         tid = opened["thread"]["id"]
         if (
             opened["sandbox"]["type"] != "readOnly"
             or opened["approvalPolicy"] != "never"
+            or not tid
             or (thread and (tid == thread) == branch)
         ):
             raise RuntimeError("Select an idle read-only conversation")
@@ -406,10 +431,15 @@ def codex(thread, branch, prompt, stop, emit, process_ref):
             "properties": props,
             "required": list(props),
         }
-        turn = rpc(
-            "turn/start",
-            {"threadId": tid, "input": [{"type": "text", "text": prompt}], "outputSchema": schema},
-        )["turn"]["id"]
+        params = {"threadId": tid, "input": [{"type": "text", "text": prompt}], "outputSchema": schema}
+        if effort:
+            models = rpc("model/list", {"limit": 100})["data"]
+            if effort not in effort_options(models, opened.get("model")):
+                raise RuntimeError("This model does not support that reasoning effort. Reconnect and choose another level.")
+            params["effort"] = effort
+        if stop.is_set():
+            raise InterruptedError("Codex stopped")
+        turn = rpc("turn/start", params)["turn"]["id"]
         text = final = ""
         while True:
             item = read()
@@ -419,7 +449,11 @@ def codex(thread, branch, prompt, stop, emit, process_ref):
             if item.get("method") == "turn/completed" and v["turn"]["id"] == turn:
                 if v["turn"]["status"] != "completed":
                     raise RuntimeError("Codex interrupted")
-                return tid, json.loads(final or text)
+                answer = json.loads(final or text)
+                if session is not None and not stop.is_set():
+                    session.update(process=p, thread=tid, opened=opened)
+                    retain = True
+                return tid, answer
             if v.get("turnId") != turn:
                 continue
             if item.get("method") == "item/agentMessage/delta":
@@ -428,6 +462,9 @@ def codex(thread, branch, prompt, stop, emit, process_ref):
             if item.get("method") == "item/completed" and v["item"]["type"] == "agentMessage":
                 final = v["item"]["text"]
     finally:
-        if p.poll() is None:
-            p.terminate()
-        p.wait()
+        if not retain:
+            if session is not None:
+                session.clear()
+            if p.poll() is None:
+                p.terminate()
+            p.wait()

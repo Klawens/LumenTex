@@ -176,6 +176,13 @@ public final class SyntaxHighlighter {
         return false
     }
 
+    public static func replacesMultipleLines(_ text: NSString, range: NSRange) -> Bool {
+        guard range.length > 1, range.location != NSNotFound, NSMaxRange(range) <= text.length else {
+            return false
+        }
+        return text.rangeOfCharacter(from: .newlines, options: [], range: range).location != NSNotFound
+    }
+
     /// Compute line boundaries off the main thread. A change to delimiters or
     /// a spanning expression invalidates the full syntax context.
     public static func affectedRange(previous: String, current: String) -> NSRange {

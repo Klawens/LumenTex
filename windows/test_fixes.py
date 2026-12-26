@@ -73,3 +73,12 @@ class ContinueTests(unittest.TestCase):
         with self.assertRaises(services.WriterConflict):
             services.open_codex_thread(rpc, self.options, "a", False, self.stop)
         self.assertEqual([c.args[0] for c in rpc.call_args_list], ["thread/read", "thread/read"])
+
+class EffortTests(unittest.TestCase):
+    def test_model_efforts_do_not_mix(self):
+        models = [{"model": key, "isDefault": key == "first",
+                   "supportedReasoningEfforts": [{"reasoningEffort": level}]}
+                  for key, level in [("first", "high"), ("second", "medium")]]
+        self.assertEqual(services.effort_options(models), ["high"])
+        self.assertEqual(services.effort_options(models, "second"), ["medium"])
+        self.assertEqual(services.effort_options(models, "unknown"), [])

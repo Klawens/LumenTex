@@ -4,6 +4,14 @@ import Testing
 
 @Suite("Editing and reliability")
 struct Release220Tests {
+    @Test func multiLineEditsInvalidateUnchangedContext() {
+        let text = "\\documentclass{article}\nExample 😀\n\\section{Results}" as NSString
+        #expect(SyntaxHighlighter.replacesMultipleLines(text, range: NSRange(location: 0, length: text.length)))
+        #expect(!SyntaxHighlighter.replacesMultipleLines(text, range: text.range(of: "Example 😀")))
+        #expect(!SyntaxHighlighter.replacesMultipleLines(text, range: NSRange(location: 0, length: 1)))
+        #expect(!SyntaxHighlighter.replacesMultipleLines(text, range: NSRange(location: NSNotFound, length: 0)))
+    }
+
     @Test func incrementalLineIndexMatchesFoundation() {
         var seed: UInt64 = 187
         func pick(_ count: Int) -> Int {

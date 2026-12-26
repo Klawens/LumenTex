@@ -143,7 +143,7 @@ struct CodexTests {
 
 extension CodexTests {
     // Offline stdio fixture exercises the same framing and request IDs as a local app-server.
-    private func transport(_ scenario: String, _ run: (CodexClient) throws -> Void) throws {
+    private func transport(_ scenario: String, keepOpen: Bool = false, _ run: (CodexClient) throws -> Void) throws {
         try project("source") { root,_ in
             let fixture = root.appendingPathComponent("server.sh")
             let script = #"""
@@ -154,22 +154,41 @@ extension CodexTests {
               case "$line" in
                 *'"initialize"'*) result='{}' ;;
                 *'"thread\/list"'*) result='{"data":[{"id":"a","name":"Paper","cwd":"/project","status":{"type":"idle"}}],"nextCursor":"next"}' ;;
-                *'"model\/list"'*) result='{"data":[{"model":"available","isDefault":true}]}' ;;
+                *'"model\/list"'*) result='{"data":[{"model":"available","isDefault":true,"defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"medium"},{"reasoningEffort":"high"},{"reasoningEffort":"ultra"}]}]}' ;;
                 *'"thread\/read"'*) result='{"thread":{"id":"a","model":"unsupported","status":{"type":"idle"}}}'
+                  if test "$scenario" = gone; then
+                    case "$line" in *'"threadId":"deleted"'*)
+                      printf '{"id":%s,"error":{"code":-32600,"message":"thread not loaded: deleted"}}\n' "$id"
+                      continue ;;
+                    esac
+                  fi
+                  if test "$scenario" = priority; then result='{"thread":{"id":"a","model":"available","reasoningEffort":"high","status":{"type":"idle"}}}'; fi
                   if test "$scenario" = busy; then result='{"thread":{"id":"a","status":{"type":"active"}}}'; fi ;;
                 *'"thread\/fork"'*) test "$scenario" = fork || exit 2
                   result='{"thread":{"id":"child"},"sandbox":{"type":"readOnly"},"approvalPolicy":"never"}' ;;
                 *'"thread\/resume"'*)
                   resumes=$((resumes+1))
+                  if test "$scenario" = priority && test "$resumes" -ne 1; then exit 10; fi
                   if test "$scenario" = writer || { test "$scenario" = releasing && test "$resumes" -lt 2; }; then
                     test "$resumes" -le 3 || exit 6
                     printf '{"id":%s,"error":{"code":-32600,"message":"thread a already has an active writer"}}\n' "$id"
                     continue
                   fi
-                  case "$line" in *'"model":"available"'*) ;; *) exit 4 ;; esac
+                  if test "$scenario" = priority; then
+                    case "$line" in *'"model":'*) exit 12 ;; esac
+                  else
+                    case "$line" in *'"model":"available"'*) ;; *) exit 4 ;; esac
+                  fi
                   result='{"thread":{"id":"a"},"sandbox":{"type":"readOnly"},"approvalPolicy":"never"}'
                   if test "$scenario" = unsafe; then result='{"thread":{"id":"a"},"sandbox":{"type":"workspaceWrite"},"approvalPolicy":"never"}'; fi ;;
                 *'"turn\/start"'*)
+                  if test "$scenario" = priority; then
+                    turns=$((turns+1))
+                    case "$turns:$line" in
+                      1:*'"effort":"high"'*|2:*'"effort":"ultra"'*|3:*'"effort":"ultra"'*) ;;
+                      *) exit 11 ;;
+                    esac
+                  fi
                   if test "$scenario" = turnFailure; then
                     if test -n "$started"; then exit 7; fi
                     started=yes
@@ -191,7 +210,7 @@ extension CodexTests {
             """#
             try script.replacingOccurrences(of:"echo '",with:"printf '%s\\n' '").write(to:fixture,atomically:true,encoding:.utf8)
             let client = CodexClient(executable:URL(fileURLWithPath:"/bin/sh"),workingDirectory:root,
-                                     extraArguments:[fixture.path,scenario],timeout:3)
+                                     extraArguments:[fixture.path,scenario],timeout:3,keepOpen:keepOpen)
             try run(client)
         }
     }
@@ -211,6 +230,75 @@ extension CodexTests {
                 #expect(linked?.destination == (scenario == "resume" ? "a" : "child"))
                 #expect(messages == ["short","shorter"])
                 #expect(reply.edits.isEmpty)
+            }
+        }
+    }
+
+    @Test func retainWriterAndChangeEffortBetweenTurns() throws {
+        try transport("priority", keepOpen: true) { client in
+            defer { client.disconnect() }
+            let target = CodexBinding(threadID:"a")
+            let project = URL(fileURLWithPath:"/project")
+            let profile = try client.prepare(binding: target, root: project)
+            #expect(profile.connected)
+            #expect(profile.levels == ["low","medium","high","ultra"])
+            #expect(profile.effort == "high")
+            for level in [nil, "ultra", nil] as [String?] {
+                let answer = try client.send("sample", binding: target, root: project, effort: level,
+                                             onThread: { linked in #expect(linked == target) }, onText: { _ in })
+                #expect(answer.reply == "shorter")
+            }
+            #expect(client.info?.effort == "ultra")
+            client.disconnect()
+            #expect(client.info == nil)
+        }
+    }
+
+    @Test func waitingKeepsReasoningChoicesWithoutSubmitting() throws {
+        try transport("writer", keepOpen: true) { client in
+            defer { client.disconnect() }
+            let binding = CodexBinding(threadID: "a")
+            do {
+                _ = try client.prepare(binding: binding, root: URL(fileURLWithPath: "/project"))
+                Issue.record("Expected writer conflict")
+            } catch let error as CodexThreadConflict {
+                #expect(error == .activeWriter)
+                #expect(client.info?.connected == false)
+                #expect(client.info?.levels.contains("ultra") == true)
+            }
+        }
+    }
+
+    @Test func missingBranchDoesNotRedirectDraft() throws {
+        try transport("gone", keepOpen: true) { client in
+            let stale = CodexBinding(threadID: "a", mode: .fork, branchID: "deleted")
+            do {
+                _ = try client.prepare(binding: stale, root: URL(fileURLWithPath: "/project"))
+                Issue.record("No silent rebind after deletion")
+            } catch let missing as CodexUnavailableThread {
+                #expect(missing.original?.id == "a")
+                #expect(client.info == nil)
+            }
+        }
+    }
+
+    @Test func effortValidationAndDeferredFork() throws {
+        try transport("fork", keepOpen: true) { client in
+            let target = CodexBinding(threadID:"a", mode:.fork)
+            let profile = try client.prepare(binding: target, root: URL(fileURLWithPath:"/project"))
+            #expect(!profile.connected)
+            #expect(profile.effort == "medium")
+            client.disconnect()
+        }
+        try transport("resume", keepOpen: true) { client in
+            do {
+                _ = try client.send("sample", binding: CodexBinding(threadID:"a"),
+                                    root: URL(fileURLWithPath:"/project"), effort: "unsupported",
+                                    onThread: { _ in Issue.record("Should not submit") }, onText: { _ in })
+                Issue.record("Expected unsupported effort failure")
+            } catch {
+                #expect(error is ManuscriptError)
+                #expect(client.info == nil)
             }
         }
     }

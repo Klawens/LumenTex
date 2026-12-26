@@ -7,13 +7,15 @@ public struct CodexThread: Codable, Identifiable, Equatable {
     public let folder: String
     public let busy: Bool
     let savedModel: String?
+    public let savedEffort: String?
 
-    public init(id: String, title: String, folder: String = "", busy: Bool = false, savedModel: String? = nil) {
+    public init(id: String, title: String, folder: String = "", busy: Bool = false, savedModel: String? = nil, savedEffort: String? = nil) {
         self.id = id
         self.title = title
         self.folder = folder
         self.busy = busy
         self.savedModel = savedModel
+        self.savedEffort = savedEffort
     }
 
     init?(_ values: [String: Any]) {
@@ -22,7 +24,8 @@ public struct CodexThread: Codable, Identifiable, Equatable {
         let preview = (values["preview"] as? String)?.split(whereSeparator: \.isNewline).first.map(String.init)
         let active = (values["status"] as? [String:Any])?["type"] as? String == "active"
         self.init(id: id, title: name.isEmpty ? String((preview ?? id).prefix(85)) : name,
-                  folder: values["cwd"] as? String ?? "", busy: active, savedModel: values["model"] as? String)
+                  folder: values["cwd"] as? String ?? "", busy: active, savedModel: values["model"] as? String,
+                  savedEffort: values["reasoningEffort"] as? String)
     }
 }
 
@@ -103,7 +106,24 @@ public struct CodexReply: Codable {
     }
 }
 
-/// One local app-server per operation. Only cancel() may be called from another queue.
+public struct CodexUnavailableThread: LocalizedError {
+    public let original: CodexThread?
+    public var errorDescription: String? {
+        original == nil ? L("The linked conversation is unavailable. Choose another conversation.")
+            : L("This branch is unavailable. Reconnect to the original conversation? Your draft will not be sent.")
+    }
+}
+
+/// Capabilities are taken from the connected CLI, not a fixed model list.
+public struct CodexConversationInfo {
+    public let title: String?
+    public let model: String?
+    public let levels: [String]
+    public fileprivate(set) var effort: String?
+    public let connected: Bool
+}
+
+/// Session operations run on one serial queue. Only cancel() is cross-queue.
 public final class CodexClient {
     typealias Object = [String:Any]
     private let lock = NSLock()
@@ -118,25 +138,36 @@ public final class CodexClient {
     private let extraArguments: [String]
     private let workingDirectory: URL
     private let timeout: TimeInterval
+    private let keepOpen: Bool
+    private var connectedBinding: CodexBinding?
+    public private(set) var info: CodexConversationInfo?
+    private var cachedModels: [Object]?
+    private var isRunning: Bool { process?.isRunning == true }
 
     public static func installedCLI() -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let known = [home.appendingPathComponent(".local/bin/codex").path,
-                     "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
-                     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
-                     "/Applications/Codex.app/Contents/Resources/codex"]
+        // The desktop distribution and standalone CLI can have different model catalogs.
+        let known = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+                     "/Applications/Codex.app/Contents/Resources/codex",
+                     home.appendingPathComponent(".local/bin/codex").path,
+                     "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
         let path = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
             .filter { $0.hasPrefix("/") }.map { String($0) + "/codex" }
         return (known + path).first(where: FileManager.default.isExecutableFile(atPath:)).map { URL(fileURLWithPath: $0) }
     }
 
     public init(executable: URL? = CodexClient.installedCLI(), workingDirectory: URL = FileManager.default.temporaryDirectory,
-                extraArguments: [String] = [], timeout: TimeInterval = 300) {
+                extraArguments: [String] = [], timeout: TimeInterval = 300, keepOpen: Bool = false) {
         self.executable = executable
         self.workingDirectory = workingDirectory
         self.extraArguments = extraArguments
         self.timeout = timeout
+        self.keepOpen = keepOpen
     }
+
+    deinit { close() }
+
+    public func disconnect() { close() }
 
     public func cancel() {
         lock.lock()
@@ -150,8 +181,10 @@ public final class CodexClient {
         return stopped
     }
 
-    private func connect() throws {
+    private func connect(experimental: Bool = false) throws {
         guard !cancelled else { throw CancellationError() }
+        if isRunning { return }
+        close()
         guard let executable else { throw ManuscriptError("Codex CLI not found. Install Codex and sign in on this Mac.") }
         let task = Process(), stdin = Pipe(), stdout = Pipe()
         task.executableURL = executable
@@ -170,11 +203,24 @@ public final class CodexClient {
         input = stdin.fileHandleForWriting
         output = stdout.fileHandleForReading
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        let _: Object = try rpc("initialize", ["clientInfo":["name":"lumentex","title":"LumenTex","version":Distribution.version]])
+        var hello: Object = ["clientInfo":["name":"lumentex","title":"LumenTex","version":Distribution.version]]
+        if experimental { hello["capabilities"] = ["experimentalApi": true] }
+        let _: Object = try rpc("initialize", hello)
         try write(["method":"initialized","params":Object()])
     }
 
+    // Only the separate handoff helper uses the descendant and attachment filters.
+    func handoffRequest(_ method: String, _ args: Object) throws -> Object {
+        guard ["thread/list", "thread/read", "thread/turns/list", "thread/unarchive"].contains(method)
+        else { throw HandoffFailure.unverified }
+        try connect(experimental: true)
+        return try rpc(method, args)
+    }
+
     private func close() {
+        connectedBinding = nil
+        info = nil
+        cachedModels = nil
         try? input?.close()
         input = nil
         try? output?.close()
@@ -241,6 +287,10 @@ public final class CodexClient {
                 if method == "thread/resume", detail.localizedCaseInsensitiveContains("active writer") {
                     throw CodexThreadConflict.activeWriter
                 }
+                if method == "thread/read", ["thread not loaded", "thread not found", "no rollout found", "no such thread"]
+                    .contains(where: { detail.localizedCaseInsensitiveContains($0) }) {
+                    throw CodexUnavailableThread(original: nil)
+                }
                 throw ManuscriptError("Codex \(method) · " + String(detail.prefix(350)))
             }
             return obj["result"] as? Object ?? [:]
@@ -289,27 +339,71 @@ public final class CodexClient {
         return thread
     }
 
-    public func send(_ prompt: String, binding: CodexBinding?, root: URL,
-                     onThread: (CodexBinding) -> Void, onText: (String) -> Void) throws -> CodexReply {
-        defer { close() }
+    private func profile(_ models: [Object], prior: CodexThread?, opened: Object? = nil) -> CodexConversationInfo {
+        let requested = opened?["model"] as? String ?? prior?.savedModel
+        let model = models.first { requested != nil && ($0["model"] as? String) == requested }
+            ?? models.first { $0["isDefault"] as? Bool == true }
+        let levels = (model?["supportedReasoningEfforts"] as? [Object] ?? []).compactMap {
+            $0["reasoningEffort"] as? String
+        }.filter { !$0.isEmpty }
+        let preferred = [prior?.savedEffort, opened?["reasoningEffort"] as? String,
+                         model?["defaultReasoningEffort"] as? String].compactMap { $0 }.first(where: levels.contains)
+        return CodexConversationInfo(title: prior?.title, model: model?["model"] as? String,
+                                     levels: levels, effort: preferred, connected: opened != nil)
+    }
+
+    /// Acquire an existing idle thread without submitting anything. New threads and
+    /// forks are only created after the user explicitly presses Send.
+    public func prepare(binding: CodexBinding?, root: URL) throws -> CodexConversationInfo {
+        do {
+            _ = try open(binding, root: root, preparing: true)
+            guard let info else { throw ManuscriptError("Could not read Codex settings.") }
+            return info
+        } catch let conflict as CodexThreadConflict {
+            // Reuse the isolated helper and its model catalog while waiting for
+            // another client. No prompt or queued user turn exists at this point.
+            if !keepOpen { close() }
+            throw conflict
+        } catch {
+            close()
+            throw error
+        }
+    }
+
+    private func open(_ binding: CodexBinding?, root: URL, preparing: Bool) throws -> CodexBinding? {
+        guard !cancelled else { throw CancellationError() }
+        if let existing = connectedBinding {
+            if isRunning && existing == binding { return existing }
+            close()
+        }
         try connect()
         let branch = binding?.needsFork == true
         var options: Object = ["sandbox":"read-only","approvalPolicy":"never"]
-        // The locally configured desktop model may be unavailable on this CLI account.
-        let models = try rpc("model/list", ["limit":100])["data"] as? [Object] ?? []
-        let preferred = models.first(where: { $0["isDefault"] as? Bool == true })?["model"] as? String
-        if let preferred { options["model"] = preferred }
+        if cachedModels == nil { cachedModels = try rpc("model/list", ["limit":100])["data"] as? [Object] ?? [] }
+        let models = cachedModels ?? []
+        var prior: CodexThread?
         if let binding {
-            let prior = try readThread(binding.destination)
-            if let saved = prior.savedModel, models.contains(where: { $0["model"] as? String == saved }) {
-                options["model"] = saved
+            do {
+                prior = try readThread(binding.destination)
+            } catch is CodexUnavailableThread {
+                let original = binding.branchID == nil ? nil : try? readThread(binding.threadID)
+                throw CodexUnavailableThread(original: original)
             }
-            if prior.busy && !branch { throw CodexThreadConflict.busy }
             options["threadId"] = binding.destination
             options["excludeTurns"] = true
         } else {
             options["cwd"] = root.path
         }
+        let profileOnly = profile(models, prior: prior)
+        info = profileOnly
+        if prior?.busy == true && !branch { throw CodexThreadConflict.busy }
+        // Explicitly overriding even the same model during resume resets the
+        // saved effort to its default on some desktop app-server versions.
+        if let model = profileOnly.model, branch || prior?.savedModel != model {
+            options["model"] = model
+        }
+        if preparing && (binding == nil || branch) { return nil }
+        guard !cancelled else { throw CancellationError() }
         let opened: Object
         if binding == nil { opened = try rpc("thread/start", options) }
         else if branch { opened = try rpc("thread/fork", options) }
@@ -328,14 +422,38 @@ public final class CodexClient {
         }
         let linked = branch ? CodexBinding(threadID: binding!.threadID, mode: .fork, branchID: thread.id)
                             : (binding ?? CodexBinding(threadID: thread.id))
+        connectedBinding = linked
+        info = profile(models, prior: prior, opened: opened)
+        return linked
+    }
+
+    public func send(_ prompt: String, binding: CodexBinding?, root: URL, effort: String? = nil,
+                     onThread: (CodexBinding) -> Void, onText: (String) -> Void) throws -> CodexReply {
+        var completed = false
+        defer { if !keepOpen || !completed { close() } }
+        guard let linked = try open(binding, root: root, preparing: false), let profile = info else {
+            throw ManuscriptError("Could not open Codex conversation.")
+        }
+        let destination = linked.destination
         guard !cancelled else { throw CancellationError() }
-        let params: Object = ["threadId":thread.id,"input":[["type":"text","text":prompt]],
+        var params: Object = ["threadId":destination,"input":[["type":"text","text":prompt]],
                               "outputSchema":CodexReply.schema]
+        // A fork may reset the reasoning level. Preserve the source's supported
+        // level unless the user selected another one in LumenTex.
+        let level = effort ?? profile.effort
+        if let level {
+            guard profile.levels.contains(level) else {
+                throw ManuscriptError(L("This model does not support that reasoning effort. Reconnect and choose another level."))
+            }
+            params["effort"] = level
+        }
+        pending.removeAll()
         let started = try rpc("turn/start",params)
         guard let turn = started["turn"] as? Object, let turnID = turn["id"] as? String else {
             throw ManuscriptError("Codex did not return a turn ID.")
         }
         // A thread opening alone is not an acknowledgement of the user's prompt.
+        info?.effort = level
         onThread(linked)
         var live = [String:String](), finalText = "", lastUpdate = Date.distantPast
         var lastVisible = ""
@@ -343,7 +461,7 @@ public final class CodexClient {
             var deadline = Date().addingTimeInterval(timeout)
             while true {
                 let event = try pending.isEmpty ? next(deadline: deadline) : pending.removeFirst()
-                guard let p = event["params"] as? Object, p["threadId"] as? String == thread.id else { continue }
+                guard let p = event["params"] as? Object, p["threadId"] as? String == destination else { continue }
                 let name = event["method"] as? String
                 if name == "turn/completed", let result = p["turn"] as? Object, result["id"] as? String == turnID {
                     guard result["status"] as? String == "completed" else {
@@ -357,6 +475,7 @@ public final class CodexClient {
                         throw ManuscriptError("Codex returned an incomplete proposal. No changes were applied.")
                     }
                     onText(reply.reply)
+                    completed = true
                     return reply
                 }
                 guard p["turnId"] as? String == turnID else { continue }
@@ -380,7 +499,7 @@ public final class CodexClient {
             }
         } catch {
             nextID += 1
-            try? write(["id":nextID, "method":"turn/interrupt","params":["threadId":thread.id,"turnId":turnID]])
+            try? write(["id":nextID, "method":"turn/interrupt","params":["threadId":destination,"turnId":turnID]])
             throw error
         }
     }

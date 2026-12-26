@@ -2,6 +2,16 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Version 2.3.3
+
+Choose reasoning effort in the Codex panel. Available settings depend on the local CLI and model. Both clients keep the writer between successful turns in the same panel. On macOS the bundled ChatGPT CLI takes priority unless a CLI was selected manually. A deleted branch can be reconnected to its original conversation without sending the draft.
+
+**macOS handoff** · When another client holds an idle conversation, open the official ChatGPT desktop app. Choose **Manual handoff** and check the conversation before pressing ⇧⌘A in ChatGPT. Alternatively, **One-click handoff** requests macOS Accessibility permission. It attempts to verify the active chat by copying its deep link to the clipboard, replacing the previous clipboard contents. If the desktop menus or link cannot be matched, check the chat manually before using the shortcut. No Accessibility permission is required for manual handoff. Do not archive a different chat.
+
+Both paths temporarily archive and restore the same local conversation. Its sidebar position may change. The app checks the latest turn and related threads first. The draft stays unsent. If restoration cannot be confirmed, use **Retry restoration** or check Archived Chats. After a successful handoff the connection stays open when the idle panel closes. Click the green status to release it. The UI automation depends on the ChatGPT version, menus and language.
+
+**Windows preview** · Reasoning controls and writer reuse are available while the dialog is open. Close the dialog to release the writer. Desktop archive handoff is macOS-only. Windows users can retry or explicitly branch. Existing 2.3.3 Mac trial builds may require a manual download because the short version is identical. The release build is 2331.
+
 ## Version 2.3.2
 
 Hover over a formula or place the cursor inside it and press **⌥⌘P** on Mac or **Ctrl+Alt+P** on Windows. Inline expressions use a compact preview. LumenTex follows ordinary math macro dependencies in the main and current source, including multiline definitions. A standalone preview may still need a package or macro supplied by a custom class. Use the full document build to check these cases.

@@ -1759,9 +1759,17 @@ class Window(QMainWindow):
         e = self.open(path)
         if not e or e.toPlainText() != original:
             return report("The file has changed on disk.")
+        if original == new:
+            return True
+        # Preserve attributes outside the revision. Qt positions are UTF-16 offsets.
+        prefix = os.path.commonprefix((original, new))
+        tail = os.path.commonprefix((original[len(prefix):][::-1], new[len(prefix):][::-1]))
+        end = len(original) - len(tail)
         c = e.textCursor()
-        c.select(QTextCursor.Document)
-        c.insertText(new)
+        c.setPosition(len(prefix.encode("utf-16-le")) // 2)
+        c.setPosition(len(original[:end].encode("utf-16-le")) // 2, QTextCursor.KeepAnchor)
+        c.insertText(new[len(prefix):len(new) - len(tail)])
+        e.highlighter.rehighlight()
         return True
 
     def ask(self):
@@ -1792,6 +1800,21 @@ class Window(QMainWindow):
         source = {}
         active = []
         stopped = Event()
+        session = {}
+        effort = QComboBox()
+        effort.addItem(tr("Auto"), None)
+        effort.setToolTip(tr("Choose reasoning effort for the next message and follow-ups"))
+
+        def show_levels(models):
+            if stopped.is_set():
+                return
+            levels = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high",
+                      "max": "Max", "ultra": "Ultra", "persistent": "Persistent", "minimal": "Minimal"}
+            for level in svc.effort_options(models):
+                effort.addItem(tr(levels.get(level, level)), level)
+
+        worker.run(lambda: svc.codex("", False, None, stopped, lambda _: None, active, levels_only=True),
+                   show_levels, lambda _: None)
 
         def cancel():
             stopped.set()
@@ -1891,7 +1914,7 @@ class Window(QMainWindow):
             branch_now.hide()
 
             def pending(busy):
-                for control in (go, mode, conv, scope, actions, changes):
+                for control in (go, mode, conv, scope, actions, changes, effort):
                     control.setEnabled(not busy)
                 instruction.setReadOnly(busy)
 
@@ -1938,7 +1961,9 @@ class Window(QMainWindow):
             def emit(text):
                 worker.completed.emit(lambda: None if stopped.is_set() else reply.setPlainText(text))
 
-            worker.run(lambda: svc.codex(tid, branch, prompt, stopped, emit, active), done, error)
+            selected_effort = effort.currentData()
+            worker.run(lambda: svc.codex(tid, branch, prompt, stopped, emit, active,
+                                         session=session, effort=selected_effort), done, error)
 
         def accept(yes, all_items=False):
             for i in reversed(range(len(proposals))) if all_items else [changes.currentRow()]:
@@ -1983,6 +2008,8 @@ class Window(QMainWindow):
                     lambda: reply.setPlainText("\n".join(capture().values())),
                 ),
                 None,
+                QLabel(tr("Reasoning")),
+                effort,
                 button(tr("Stop"), d.reject),
                 branch_now,
                 go,

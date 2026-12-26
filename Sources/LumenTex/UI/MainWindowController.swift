@@ -76,7 +76,7 @@ public final class MainWindowController: NSWindowController,
     let presence = PresenceButton()
     let scrollLink = ScrollLink(frame: .zero)
     var onLanguageChange: ((InterfaceLanguage) -> Void)?
-    var busyForUpdate: Bool { isCompiling || codex?.busy == true || manuscript?.busy == true }
+    var busyForUpdate: Bool { isCompiling || codex?.transferring == true || codex?.busy == true || manuscript?.busy == true }
     private let statusBar = NSView()
     private let statusProjectLabel = NSTextField(labelWithString: L("No project open"))
     private let statusCloudBadge = NSTextField(labelWithString: "")
@@ -1354,6 +1354,7 @@ public final class MainWindowController: NSWindowController,
     }
 
     func confirmLeavingProject() -> Bool {
+        guard codex?.transferring != true else { NSSound.beep(); return false }
         if editorVC.hasUnsavedChanges {
             let alert = NSAlert()
             alert.messageText = L("You have unsaved changes.")

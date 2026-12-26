@@ -211,6 +211,8 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         editorScrollView.translatesAutoresizingMaskIntoConstraints = false
 
         textStorage = NSTextStorage()
+        NotificationCenter.default.addObserver(self, selector: #selector(trackSyntaxDamage(_:)),
+            name: NSTextStorage.didProcessEditingNotification, object: textStorage)
         layoutManager = NSLayoutManager()
         textStorage.addLayoutManager(layoutManager)
         let textContainer = NSTextContainer(size: NSSize(width: 600, height: CGFloat.greatestFiniteMagnitude))
@@ -561,6 +563,15 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         if !findBar.isHidden && !findBar.query.isEmpty {
             performSearch(jumpToFirst: false)
         }
+    }
+
+    /// A text diff cannot see unchanged context whose attributes were replaced.
+    /// Record the actual TextKit damage, including paste, undo and redo.
+    @objc private func trackSyntaxDamage(_ note: Notification) {
+        guard let storage = note.object as? NSTextStorage, storage.editedMask.contains(.editedCharacters),
+              SyntaxHighlighter.replacesMultipleLines(storage.mutableString, range: storage.editedRange)
+        else { return }
+        highlightedText = ""
     }
 
     private func scheduleSyntaxHighlighting() {
@@ -1204,17 +1215,28 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     private func replaceAllMatches(with replacement: String) {
         guard !searchMatches.isEmpty else { return }
-        let mutable = NSMutableString(string: textView.string)
-        for range in searchMatches.reversed() {
-            mutable.replaceCharacters(in: range, with: replacement)
-        }
-        let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
-        let newStr = mutable as String
-        if textView.shouldChangeText(in: fullRange, replacementString: newStr) {
-            textView.replaceCharacters(in: fullRange, with: newStr)
-            textView.didChangeText()
+        if replaceRanges(searchMatches.map { ($0, replacement) }) {
             performSearch(jumpToFirst: false)
         }
+    }
+
+    /// Replacing the entire buffer with a plain string propagates the first
+    /// token's attributes across untouched lines. Edit just the actual ranges
+    /// in reverse UTF-16 order, registering one undo operation for the batch.
+    private func replaceRanges(_ edits: [(NSRange, String)]) -> Bool {
+        guard !edits.isEmpty, let storage = textView.textStorage else { return false }
+        let ranges = edits.map { NSValue(range: $0.0) }
+        let strings = edits.map { $0.1 }
+        textView.breakUndoCoalescing()
+        guard textView.shouldChangeText(inRanges: ranges, replacementStrings: strings) else { return false }
+        storage.beginEditing()
+        for (range, replacement) in edits.reversed() {
+            storage.replaceCharacters(in: range, with: replacement)
+        }
+        storage.endEditing()
+        textView.didChangeText()
+        textView.breakUndoCoalescing()
+        return true
     }
 
     // MARK: - Build Log & Diagnostics Drawer
@@ -1705,15 +1727,13 @@ extension EditorPaneViewController {
             let tab = openTabs.first { $0.url == doc.url } ?? EditorDocumentTab(url:doc.url,content:current)
             staged.append((tab,proposal.text(file:index,including:ids)))
         }
-        let initial = activeTab
-        if let tab = initial, let edit = staged.first(where: { $0.0 === tab }) {
+        if let tab = activeTab, staged.contains(where: { $0.0 === tab }) {
+            let edits = chosen.filter { proposal.draft.documents[$0.file].url == tab.url }
+                .map { (proposal.rangeInEditor($0), $0.after) }
             textView.unfoldAll()
-            let range = NSRange(location:0,length:textView.string.utf16.count)
-            guard textView.shouldChangeText(in:range,replacementString:edit.1) else {
+            guard replaceRanges(edits) else {
                 throw ManuscriptError("The editor declined this replacement.")
             }
-            textView.replaceCharacters(in:range,with:edit.1)
-            textView.didChangeText()
             textView.undoManager?.setActionName("Accept Codex Changes")
         }
         for (tab, text) in staged {

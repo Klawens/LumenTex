@@ -16,7 +16,13 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     private var previewWindow: NSWindow?
     private var request: CodexClient?
     private var listing: CodexClient?
-    private var metadata: CodexClient?
+    private let sessionQueue = DispatchQueue(label: "com.lumentex.codex.writer", qos: .userInitiated)
+    private var channel: CodexClient?
+    private var retry: DispatchWorkItem?
+    @Published private(set) var preparing = false
+    @Published private(set) var connection: CodexConversationInfo?
+    @Published private(set) var missingBranchSource: CodexThread?
+    @Published var effort: String?
     private var candidate: ShadowBuildEngine?
     private var previewID = UUID()
     private var sourceURL: URL?
@@ -41,10 +47,16 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var exchanges = [Exchange]()
     @Published private(set) var streaming: Exchange?
     @Published private(set) var writerConflict = false
+    @Published private(set) var canHandoff = false
+    @Published private(set) var transferring = false
+    @Published private(set) var waitingForArchive = false
+    @Published private(set) var restoreNeeded: HandoffTarget?
+    private var cancelTransfer = false
+    private var retainAfterClose = false
 
     var visibleExchanges: [Exchange] { streaming.map { exchanges + [$0] } ?? exchanges }
     var canSend: Bool {
-        !busy && !previewing && !choosing && draft != nil &&
+        !busy && !preparing && !transferring && restoreNeeded == nil && missingBranchSource == nil && !previewing && !choosing && draft != nil &&
             !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     @Published var proposal: Proposal?
@@ -71,21 +83,95 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         if let stored {
             mode = stored.mode
             conversation = String(stored.destination.prefix(8))
-            let client = CodexClient(executable:cli)
-            metadata = client
-            DispatchQueue.global(qos:.utility).async { [weak self] in
-                let name = try? client.lookup(id: stored.destination).title
-                DispatchQueue.main.async {
-                    guard let self, self.metadata === client, self.binding == stored else { return }
-                    self.metadata = nil
-                    if let name { self.conversation = name }
+        }
+    }
+
+    /// Only this queue may use or tear down a retained app-server. Never try to
+    /// unlock a conversation by changing its files or interrupting another app.
+    private func releaseChannel() {
+        retainAfterClose = false
+        retry?.cancel()
+        retry = nil
+        if let current = channel {
+            current.cancel()
+            channel = nil
+            sessionQueue.async { current.disconnect() }
+        }
+        connection = nil
+        preparing = false
+    }
+
+    func releaseConversation() {
+        guard !busy, !transferring else { return }
+        releaseChannel()
+        writerConflict = false
+        notice = ""
+        resize()
+    }
+
+    func reconnectOriginal() {
+        guard let original = missingBranchSource, !busy, !preparing else { return }
+        mode = .resume
+        bind(original)
+    }
+
+    private func connectionFailed(_ error: Error, waitingProfile: CodexConversationInfo? = nil) {
+        missingBranchSource = (error as? CodexUnavailableThread)?.original
+        writerConflict = error is CodexThreadConflict && binding?.needsFork == false
+        canHandoff = (error as? CodexThreadConflict) == .activeWriter && writerConflict
+        if writerConflict, let waitingProfile {
+            connection = waitingProfile
+            if let title = waitingProfile.title { conversation = title }
+            if effort == nil { effort = waitingProfile.effort }
+        } else {
+            releaseChannel()
+        }
+        notice = writerConflict
+            ? L("Waiting for the other client to release this conversation. Your draft will not be sent automatically.")
+            : error.localizedDescription
+        guard writerConflict else { return }
+        // Wait for the existing writer to release the thread. No draft is
+        // attached to these retries, even if the user keeps editing it.
+        let job = DispatchWorkItem { [weak self] in
+            guard let self, self.writerConflict, !self.busy, !self.choosing else { return }
+            self.prepareConnection()
+        }
+        retry = job
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: job)
+    }
+
+    func prepareConnection() {
+        guard !busy, !transferring, restoreNeeded == nil, !preparing, !choosing, channel == nil || writerConflict else { return }
+        retry?.cancel()
+        retry = nil
+        let client = channel ?? CodexClient(executable: cli, keepOpen: true)
+        let target = binding, project = root
+        channel = client
+        preparing = true
+        sessionQueue.async { [weak self] in
+            let result = Result { try client.prepare(binding: target, root: project) }
+            let profileWhileWaiting = client.info
+            DispatchQueue.main.async {
+                guard let self, self.channel === client else { return }
+                self.preparing = false
+                switch result {
+                case .success(let profile):
+                    self.connection = profile
+                    self.writerConflict = false
+                    self.missingBranchSource = nil
+                    if let title = profile.title { self.conversation = title }
+                    if self.draft != nil { self.notice = "" }
+                    if !profile.levels.contains(self.effort ?? "") { self.effort = profile.effort }
+                case .failure(let error):
+                    self.connectionFailed(error, waitingProfile: profileWhileWaiting)
                 }
+                self.resize()
             }
         }
     }
 
     func present(connect: Bool = false) {
-        guard let owner else { return }
+        guard !transferring, let owner else { return }
         if panel == nil {
             let window = NSPanel(contentRect:NSRect(x:0,y:0,width:468,height:235),
                                  styleMask:[.titled,.closable,.utilityWindow,.resizable], backing:.buffered,defer:false)
@@ -103,13 +189,17 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         let tv = owner.editorVC.textView!
         var actual = NSRange()
         anchor = tv.firstRect(forCharacterRange:NSRange(location:tv.selectedRange().location,length:0),actualRange:&actual)
-        if !busy && !previewing {
+        if !busy && !previewing && restoreNeeded == nil {
             if remaining.isEmpty { captureSelection() }
             if connect || (binding == nil && conversation.isEmpty) { choose() }
-            else if !choosing { focus = UUID() }
+            else if !choosing {
+                focus = UUID()
+                if missingBranchSource == nil { prepareConnection() }
+            }
         }
         resize(reposition:true)
         panel?.makeKeyAndOrderFront(nil)
+        releaseAfterTurn = false
     }
 
     private func resize(reposition: Bool = false) {
@@ -121,7 +211,8 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         let rows = exchanges.count + (streaming == nil ? 0 : 1)
         let extra = rows > 0 ? min(224, 80 + (count / 48) * 19 + (rows-1)*56) : (busy ? 64 : 0)
         let passageHeight = selected.map { 192 + min(165, ($0.before.count + $0.after.count) / 40 * 19) } ?? 0
-        let desired = choosing ? 548 : 250 + extra + passageHeight + (writerConflict ? 55 : (notice.isEmpty ? 0 : 30))
+        let hint = writerConflict && canHandoff ? 96 : (writerConflict || missingBranchSource != nil ? 55 : (notice.isEmpty ? 0 : 30))
+        let desired = choosing ? 548 : 280 + extra + passageHeight + hint
         let height = min(area.height,CGFloat(desired))
         var x = panel.frame.minX, top = panel.frame.maxY
         if reposition, let a = anchor, area.intersects(a) {
@@ -137,22 +228,29 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         if frame != panel.frame { panel.setFrame(frame,display:true,animate:false) }
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !transferring }
+
     func windowWillClose(_ notification: Notification) {
-        stop()
+        if !retainAfterClose || busy || connection?.connected != true { stop() }
         listing?.cancel()
         listing = nil
         loading = false
         previewWindow?.close()
     }
 
-    func hidePanel() { panel?.orderOut(nil); previewWindow?.orderOut(nil) }
+    private var releaseAfterTurn = false
+
+    func hidePanel() {
+        releaseAfterTurn = busy
+        if !busy { releaseConversation() }
+        panel?.orderOut(nil)
+        previewWindow?.orderOut(nil)
+    }
 
     func shutdown() {
         stop()
         listing?.cancel()
         listing = nil
-        metadata?.cancel()
-        metadata = nil
         owner = nil
         previewWindow?.close()
         panel?.close()
@@ -181,11 +279,10 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
 
     func setScope(_ value: CodexScope) {
         guard !busy, !previewing, canDiscard(), let owner else { return }
-        writerConflict = false
         scope = value
         proposal = nil
         draft = nil
-        notice = ""
+        if !writerConflict && missingBranchSource == nil { notice = "" }
         do {
             guard let url = sourceURL ?? owner.mainTexURL else { throw ManuscriptError(L("Open a TeX source first.")) }
             draft = try CodexDraft(root:root,main:owner.mainTexURL,active:url,selection:selection,
@@ -195,8 +292,9 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func choose() {
-        guard !busy, !previewing else { return }
-        writerConflict = false
+        guard !busy, !transferring, !previewing, restoreNeeded == nil else { return }
+        retry?.cancel()
+        retry = nil
         mode = binding?.mode ?? .resume
         choosing = true
         search = ""
@@ -206,6 +304,9 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
 
     func unlink() {
         guard !busy, !previewing, canDiscard() else { return }
+        releaseConversation()
+        missingBranchSource = nil
+        effort = nil
         CodexBinding.store(nil,root:root)
         binding = nil
         mode = .resume
@@ -221,6 +322,8 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         picker.canChooseFiles = true
         picker.showsHiddenFiles = true
         if picker.runModal() == .OK, let url = picker.url, FileManager.default.isExecutableFile(atPath:url.path) {
+            releaseConversation()
+            effort = nil
             UserDefaults.standard.set(url.path, forKey:cliKey)
             list()
         }
@@ -265,11 +368,15 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         choosing = false
         focus = UUID()
         notice = ""
+        prepareConnection()
         resize()
     }
 
     func bind(_ thread: CodexThread?) {
-        guard !busy, !previewing, canDiscard() else { return }
+        guard !busy, !transferring, restoreNeeded == nil, !previewing, canDiscard() else { return }
+        releaseConversation()
+        missingBranchSource = nil
+        effort = nil
         if let thread {
             let sameBranch = binding?.mode == .fork && mode == .fork && binding?.threadID == thread.id
             binding = CodexBinding(threadID:thread.id,mode:mode,branchID:sameBranch ? binding?.branchID : nil)
@@ -315,20 +422,26 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
             resize()
             return
         }
-        let client = CodexClient(executable:cli)
+        retry?.cancel()
+        retry = nil
+        let client = channel ?? CodexClient(executable:cli, keepOpen: true)
+        channel = client
         previewWindow?.close()
-        let project = root
+        let project = root, selectedLevel = effort
         request = client
         busy = true
         writerConflict = false
         notice = ""
         // Leave the draft in place until Codex acknowledges turn/start.
         resize()
-        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+        sessionQueue.async { [weak self] in
             let result = Result {
-                try client.send(prompt,binding:target,root:project,onThread: { linked in
+                try client.send(prompt,binding:target,root:project,effort:selectedLevel,onThread: { linked in
+                    let profile = client.info
                     DispatchQueue.main.async {
                         guard let self, self.request === client else { return }
+                        self.connection = profile
+                        self.effort = profile?.effort
                         self.streaming = Exchange(request:question, answer:"")
                         self.instruction = ""
                         self.binding = linked
@@ -365,10 +478,10 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
                         } catch { self.notice = error.localizedDescription }
                     }
                 case .failure(let error):
-                    self.writerConflict = error is CodexThreadConflict && target?.needsFork == false
-                    self.notice = error.localizedDescription
+                    self.connectionFailed(error)
                     if self.instruction.isEmpty { self.instruction = question }
                 }
+                if self.releaseAfterTurn { self.releaseConversation() }
                 self.resize()
                 self.focus = UUID()
             }
@@ -376,10 +489,11 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func stop() {
+        guard !transferring else { return }
         if busy || previewing { notice = L("Stopped. No new changes applied.") }
         if busy, instruction.isEmpty { instruction = streaming?.request ?? "" }
         streaming = nil
-        request?.cancel()
+        releaseChannel()
         request = nil
         busy = false
         candidate?.cancelCurrentBuild()
@@ -472,6 +586,143 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
                     win.makeKeyAndOrderFront(nil)
                     self.previewWindow = win
                 } catch { self.notice = error.localizedDescription }
+            }
+        }
+    }
+}
+
+extension CodexSession {
+    @MainActor
+    func takeOver(automatic: Bool) {
+        guard canHandoff, writerConflict, !transferring, !busy, !preparing, !previewing else { return }
+        retry?.cancel()
+        retry = nil
+        if automatic {
+            let key = "LumenTex.confirmedDesktopHandoff"
+            if !UserDefaults.standard.bool(forKey: key) {
+                let alert = NSAlert()
+                alert.messageText = L("Allow one-click handoff?")
+                alert.informativeText = L("On your click, LumenTex opens the linked ChatGPT conversation, copies its deep link to the clipboard to verify the ID, then archives and restores it. This may change its sidebar position. Your draft is not sent.")
+                alert.addButton(withTitle: L("Continue"))
+                alert.addButton(withTitle: L("Cancel"))
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                UserDefaults.standard.set(true, forKey: key)
+            }
+            guard ChatGPTDesktopHandoff.requestPermission() else {
+                notice = L("Enable LumenTex in Privacy & Security → Accessibility, then retry. Manual handoff needs no permission.")
+                resize()
+                return
+            }
+        }
+        startHandoff(automatic: automatic, desktop: ChatGPTDesktopHandoff())
+    }
+
+    func cancelHandoff() {
+        if waitingForArchive { cancelTransfer = true }
+    }
+
+    private func queued<T>(_ work: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            sessionQueue.async { continuation.resume(with: Result(catching: work)) }
+        }
+    }
+
+    @MainActor
+    func startHandoff(automatic: Bool, desktop: DesktopArchiveDriver) {
+        guard !transferring, !busy, !previewing, !preparing, !choosing,
+              let binding, !binding.needsFork,
+              (writerConflict && canHandoff) || restoreNeeded?.id == binding.destination else { return }
+        retry?.cancel()
+        retry = nil
+        transferring = true
+        cancelTransfer = false
+        preparing = true
+        panel?.hidesOnDeactivate = false
+        let helper = CodexClient(executable: cli, timeout: 6)
+        let api = CodexHandoff(client: helper)
+        let project = root
+        notice = L("Checking conversation and related threads…")
+        resize()
+        Task { @MainActor in
+            defer {
+                helper.disconnect()
+                self.waitingForArchive = false
+                self.transferring = false
+                self.preparing = false
+                self.panel?.hidesOnDeactivate = true
+                self.resize()
+                self.focus = UUID()
+            }
+            do {
+                if self.restoreNeeded == nil {
+                    let target = try await self.queued { try api.check(binding) }
+                    try await desktop.reveal(target)
+                    try await Task.sleep(nanoseconds: 450_000_000)
+                    let latest = try await self.queued { try api.check(binding) }
+                    guard latest == target else { throw HandoffFailure.unverified }
+
+                    let dispatched = automatic ? try await desktop.archiveIfVerified(target) : false
+                    let suffix = String(target.id.suffix(8))
+                    let label = target.title == suffix ? String(self.conversation.prefix(42)) + " · " + suffix
+                        : target.title + " · " + suffix
+                    self.notice = dispatched
+                        ? L("Waiting for ChatGPT to archive %@. Confirm there if prompted.", label)
+                        : L("Check that ChatGPT shows %@, then press ⇧⌘A once. LumenTex will restore only this conversation.", label)
+                    self.waitingForArchive = true
+                    let end = ProcessInfo.processInfo.systemUptime + 60
+                    var failures = 0
+                    while true {
+                        do {
+                            if try await self.queued({ try api.archived(target) }) {
+                                self.restoreNeeded = target
+                                break
+                            }
+                            failures = 0
+                        } catch {
+                            // The desktop may already have archived the thread.
+                            // Keep the original target for an explicit recovery attempt.
+                            failures += 1
+                            if failures >= 3 {
+                                self.restoreNeeded = target
+                                throw HandoffFailure.restoreRequired
+                            }
+                        }
+                        if self.cancelTransfer { throw HandoffFailure.cancelled }
+                        guard ProcessInfo.processInfo.systemUptime < end else { throw HandoffFailure.notArchived }
+                        try await Task.sleep(nanoseconds: 350_000_000)
+                    }
+                }
+
+                guard let target = self.restoreNeeded, target.id == binding.destination else {
+                    throw HandoffFailure.unverified
+                }
+                self.waitingForArchive = false
+                self.notice = L("Restoring the same conversation…")
+                try await self.queued { try api.restore(target) }
+                self.restoreNeeded = nil
+
+                let client = self.channel ?? CodexClient(executable: self.cli, keepOpen: true)
+                self.channel = client
+                let profile = try await self.queued { try client.prepare(binding: binding, root: project) }
+                guard profile.connected, self.binding == binding else { throw HandoffFailure.unverified }
+                self.connection = profile
+                self.retainAfterClose = true
+                self.writerConflict = false
+                self.canHandoff = false
+                self.missingBranchSource = nil
+                if let title = profile.title { self.conversation = title }
+                if !profile.levels.contains(self.effort ?? "") { self.effort = profile.effort }
+                self.notice = L("Connected. Closing this panel keeps the connection. Click the green status to release it.")
+                NSApp.activate(ignoringOtherApps: true)
+                self.panel?.makeKeyAndOrderFront(nil)
+            } catch {
+                if self.restoreNeeded != nil {
+                    self.notice = HandoffFailure.restoreRequired.localizedDescription
+                } else if error is CodexThreadConflict {
+                    self.connectionFailed(error)
+                } else {
+                    self.notice = (error as? HandoffFailure ?? .unverified).localizedDescription
+                }
             }
         }
     }

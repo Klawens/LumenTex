@@ -7,7 +7,9 @@ struct CodexPanelView: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
-            if model.choosing { connection } else { editor }
+            if model.transferring || model.restoreNeeded != nil {
+                handoff
+            } else if model.choosing { connection } else { editor }
         }.padding(14).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         .tint(Color(nsColor: .systemRed))
         .sheet(isPresented:$model.sourcePreview) {
@@ -31,6 +33,25 @@ struct CodexPanelView: View {
             }.padding(18).frame(width:490,height:375)
         }
         .onChange(of:model.focus,initial:true) { composing = !model.choosing }
+    }
+
+    private var handoff: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(L("Conversation handoff"), systemImage: "arrow.left.arrow.right")
+                .font(.headline)
+            Text(model.notice).font(.callout).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if model.transferring { ProgressView().controlSize(.small) }
+                Spacer()
+                if model.waitingForArchive {
+                    Button(L("Cancel")) { model.cancelHandoff() }
+                } else if !model.transferring, model.restoreNeeded != nil {
+                    Button(L("Retry restoration")) {
+                        model.startHandoff(automatic: false, desktop: ChatGPTDesktopHandoff())
+                    }
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var connection: some View {
@@ -92,6 +113,63 @@ struct CodexPanelView: View {
             .textSelection(.enabled).help(model.notice).fixedSize(horizontal:false,vertical:true)
     }
 
+    private func levelName(_ value: String?) -> String {
+        switch value {
+        case "low": return L("Low")
+        case "medium": return L("Medium")
+        case "high": return L("High")
+        case "xhigh": return L("Extra high")
+        case "max": return L("Max")
+        case "ultra": return L("Ultra")
+        case "persistent": return L("Persistent")
+        case "minimal": return L("Minimal")
+        case "none": return L("None")
+        default: return value ?? L("Auto")
+        }
+    }
+
+    private var sessionControls: some View {
+        HStack(spacing: 7) {
+            if model.preparing {
+                ProgressView().controlSize(.mini)
+                Button(L("Stop")) { model.releaseConversation() }
+            } else if model.connection?.connected == true {
+                Circle().fill(.green).frame(width: 6, height: 6)
+                Button(L("LumenTex connected")) { model.releaseConversation() }
+                    .buttonStyle(.link)
+                    .help(L("Release this conversation for the desktop app"))
+                    .disabled(model.busy)
+            } else if model.writerConflict {
+                Button(L("Stop waiting")) { model.releaseConversation() }
+            } else if model.missingBranchSource == nil && model.binding?.needsFork == false {
+                Button(L("Connect")) { model.prepareConnection() }.disabled(model.busy)
+            }
+            if let name = model.connection?.model {
+                Text(name).lineLimit(1).truncationMode(.middle).help(name)
+            }
+            Spacer(minLength: 2)
+            if let options = model.connection?.levels, !options.isEmpty {
+                Menu {
+                    ForEach(options, id: \.self) { level in
+                        Button {
+                            model.effort = level
+                        } label: {
+                            if model.effort == level {
+                                Label(levelName(level), systemImage: "checkmark")
+                            } else {
+                                Text(levelName(level))
+                            }
+                        }
+                    }
+                } label: {
+                    Text(L("Reasoning") + " · " + levelName(model.effort))
+                }
+                .fixedSize().disabled(model.busy || model.preparing)
+                .help(L("Choose reasoning effort for the next message and follow-ups"))
+            }
+        }.font(.callout).foregroundStyle(.secondary).controlSize(.small)
+    }
+
     private var editor: some View {
         VStack(alignment:.leading,spacing:9) {
             HStack(spacing:7) {
@@ -124,6 +202,7 @@ struct CodexPanelView: View {
                     }.buttonStyle(.plain).help(L("Inspect exactly which source text will be sent"))
                 }
             }.font(.callout).foregroundStyle(.secondary)
+            sessionControls
             if !model.exchanges.isEmpty || model.busy {
                 Divider()
                 ScrollViewReader { reader in
@@ -148,6 +227,14 @@ struct CodexPanelView: View {
                 reviewer(item).disabled(model.busy || model.previewing)
             }
             if !model.notice.isEmpty { notice }
+            if model.writerConflict && model.canHandoff {
+                HStack {
+                    Button(L("One-click handoff")) { model.takeOver(automatic: true) }
+                        .help(L("Verify the active chat link with Accessibility before archiving."))
+                    Button(L("Manual handoff")) { model.takeOver(automatic: false) }
+                        .help(L("Open the linked chat and archive it with ⇧⌘A."))
+                }.controlSize(.small).disabled(model.preparing || model.busy || model.previewing)
+            }
             ZStack(alignment:.topLeading) {
                 if model.instruction.isEmpty {
                     Text(model.selected == nil ? L("Ask a question or describe the revision…") : L("Refine this proposal…"))
@@ -160,7 +247,10 @@ struct CodexPanelView: View {
                 .background(.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).stroke(.primary.opacity(0.12)))
             HStack {
-                if model.writerConflict {
+                if model.missingBranchSource != nil {
+                    Button(L("Reconnect original")) { model.reconnectOriginal() }
+                        .disabled(model.preparing)
+                } else if model.writerConflict {
                     Button(L("Branch and send")) { model.send(inNewBranch: true) }
                         .disabled(!model.canSend)
                 } else {
