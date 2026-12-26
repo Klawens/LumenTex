@@ -25,6 +25,8 @@ public final class MainWindowController: NSWindowController,
     private let buildQueue = DispatchQueue(label: "com.lumentex.build", qos: .userInitiated)
     private var isCompiling = false
     private var manuscript: ManuscriptSession?
+    private var codex: CodexSession?
+    var allowsProposal: Bool { !isCompiling && window?.attachedSheet == nil }
     private var lastBuildResult: BuildResult?
 
     // Toolbar controls (unified Apple + Nature editorial glass capsules)
@@ -153,6 +155,7 @@ public final class MainWindowController: NSWindowController,
 
         splitView.addArrangedSubview(sidebarVC.view)
         splitView.addArrangedSubview(editorVC.view)
+        editorVC.textView.onRequestCodex = { [weak self] in self?.askCodex() }
         splitView.addArrangedSubview(previewVC.view)
 
         splitView.setHoldingPriority(.defaultLow, forSubviewAt: 0)
@@ -1256,7 +1259,15 @@ extension MainWindowController {
     var manuscriptLog: String { lastBuildResult?.mainTexURL == mainTexURL ? lastBuildResult?.logOutput ?? "" : "" }
     var canEditHistory: Bool { !isCompiling && window?.attachedSheet == nil && !editorVC.hasUnsavedChanges }
 
+    func askCodex(connect: Bool = false) {
+        guard let root = projectRootURL else { openProjectDialog(); return }
+        if codex == nil { codex = CodexSession(owner: self, root: root) }
+        codex?.present(connect: connect)
+    }
+
     func finishManuscriptHistory() {
+        codex?.shutdown()
+        codex = nil
         manuscript?.close()
         manuscript = nil
     }

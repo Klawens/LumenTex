@@ -1616,3 +1616,57 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         }
     }
 }
+
+extension EditorPaneViewController {
+    /// Accept into editable buffers. A normal Save/Save All is still required to publish to disk.
+    func applyCodex(_ proposal: Proposal, ids: Set<Int>) throws {
+        let chosen = proposal.remaining.filter { ids.contains($0.id) }
+        guard let first = chosen.first else { return }
+        let files = Set(chosen.map(\.file))
+        try proposal.validate(files:files,buffers:openUnsavedBuffers())
+        var staged = [(EditorDocumentTab, String)]()
+        for index in files.sorted() {
+            let doc = proposal.draft.documents[index]
+            let current = proposal.text(file:index)
+            let tab = openTabs.first { $0.url == doc.url } ?? EditorDocumentTab(url:doc.url,content:current)
+            staged.append((tab,proposal.text(file:index,including:ids)))
+        }
+        let initial = activeTab
+        if let tab = initial, let edit = staged.first(where: { $0.0 === tab }) {
+            textView.unfoldAll()
+            let range = NSRange(location:0,length:textView.string.utf16.count)
+            guard textView.shouldChangeText(in:range,replacementString:edit.1) else {
+                throw ManuscriptError("The editor declined this replacement.")
+            }
+            textView.replaceCharacters(in:range,with:edit.1)
+            textView.didChangeText()
+            textView.undoManager?.setActionName("Accept Codex Changes")
+        }
+        for (tab, text) in staged {
+            if !openTabs.contains(where:{ $0 === tab }) { openTabs.append(tab) }
+            tab.content = text
+        }
+        rebuildTabBar()
+        if let index = openTabs.firstIndex(where: { $0.url == proposal.draft.documents[first.file].url }) {
+            if index != activeTabIndex { selectTab(at:index) }
+            let range = NSRange(location:proposal.rangeInEditor(first).location,length:first.after.utf16.count)
+            if NSMaxRange(range) <= textView.string.utf16.count {
+                textView.setSelectedRange(range)
+                textView.scrollRangeToVisible(range)
+            }
+        }
+    }
+
+    func locateCodex(_ item: ProposedEdit, in proposal: Proposal) throws {
+        try proposal.validate(files:[item.file],buffers:openUnsavedBuffers())
+        let url = proposal.draft.documents[item.file].url
+        if activeTab?.url != url { openFile(url) }
+        let range = proposal.rangeInEditor(item)
+        guard activeTab?.url == url, NSMaxRange(range) <= textView.string.utf16.count,
+              (textView.string as NSString).substring(with:range).utf8.elementsEqual(item.before.utf8)
+        else { throw ManuscriptError("The source changed. Refresh the selection.") }
+        textView.unfoldAll()
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+    }
+}

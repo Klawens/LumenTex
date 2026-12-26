@@ -6,6 +6,26 @@ public final class ShadowBuildEngine {
     private let lock = NSLock()
     private var activeProcess: Process?
     private var isCancelled = false
+    private var previewBuffers: [URL:String]?
+
+    /// Only the disposable engine inside this method sees the proposed source.
+    public static func preview(root: URL, main: URL, buffers: [URL:String], engine: TeXEngine,
+                               customPath: String? = nil, onStart: (ShadowBuildEngine) -> Void = { _ in }) throws -> Data {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("LumenCandidate-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: temp) }
+        _ = try CodexDraft.relative(main, root:root)
+        let isolated = ShadowBuildEngine(cacheBaseURL: temp)
+        isolated.previewBuffers = buffers
+        onStart(isolated)
+        let result = isolated.compile(projectRoot: root, mainTexURL: main, engine: engine, customTeXBinPath: customPath)
+        guard result.success, let pdf = result.outputPDFURL else {
+            let reason = result.diagnostics.first { $0.severity == .error }?.message ?? result.summaryMessage
+            throw ManuscriptError("Candidate PDF · " + String(reason.prefix(280)))
+        }
+        return try Data(contentsOf: pdf)
+    }
 
     public init(cacheBaseURL: URL? = nil) {
         if let custom = cacheBaseURL {
@@ -141,6 +161,10 @@ public final class ShadowBuildEngine {
         for case let fileURL as URL in enumerator {
             let name = fileURL.lastPathComponent
             if name == ".DS_Store" { continue }
+            if previewBuffers != nil, (try? fileURL.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != false {
+                enumerator.skipDescendants()
+                continue
+            }
 
             let values = try? fileURL.resourceValues(forKeys: [
                 .isDirectoryKey,
@@ -251,7 +275,7 @@ public final class ShadowBuildEngine {
     ) -> BuildResult {
         let startTime = Date()
         lock.lock()
-        isCancelled = false
+        if previewBuffers == nil { isCancelled = false }
         lock.unlock()
 
         var combinedLog = ""
@@ -280,6 +304,17 @@ public final class ShadowBuildEngine {
                 mainTexRelativePath: mainRelPath,
                 log: appendLog
             )
+            if let overrides = previewBuffers {
+                for (url, text) in overrides {
+                    let relative = try CodexDraft.relative(url, root:stdRoot)
+                    let file = stagingSrc.appendingPathComponent(relative).standardizedFileURL
+                    guard file.path.hasPrefix(stagingSrc.standardizedFileURL.path + "/"),
+                          FileManager.default.fileExists(atPath:file.path) else {
+                        throw ManuscriptError("Missing local source in preview: " + relative)
+                    }
+                    try text.write(to:file, atomically:true, encoding:.utf8)
+                }
+            }
             appendLog("Staging workspace: \(stagingSrc.path)\n")
         } catch {
             let msg = "Failed to prepare shadow build staging folder: \(error.localizedDescription)\n"
@@ -331,13 +366,18 @@ public final class ShadowBuildEngine {
             )
         }
 
-        let env = texEnv.buildEnvironment(customPath: customTeXBinPath)
+        var env = texEnv.buildEnvironment(customPath: customTeXBinPath)
+        if previewBuffers != nil {
+            env["openout_any"] = "p"
+            env["shell_escape"] = "f"
+        }
         let stagingMainURL = stagingSrc.appendingPathComponent(mainRelPath)
         let stagingWorkDir = stagingMainURL.deletingLastPathComponent()
         let mainFileName = stagingMainURL.lastPathComponent
         let mainBaseName = (mainFileName as NSString).deletingPathExtension
         let stagingPDFURL = stagingWorkDir.appendingPathComponent("\(mainBaseName).pdf")
-        let realPDFURL = stdMain.deletingLastPathComponent().appendingPathComponent("\(mainBaseName).pdf")
+        let realPDFURL = previewBuffers != nil ? cacheBaseURL.appendingPathComponent("Candidate.pdf")
+            : stdMain.deletingLastPathComponent().appendingPathComponent("\(mainBaseName).pdf")
 
         let fm = FileManager.default
         // A previous PDF must never count as output of a new run.
@@ -355,7 +395,7 @@ public final class ShadowBuildEngine {
 
         switch engine {
         case .pdflatex, .xelatex, .lualatex:
-            let texArgs = ["-synctex=1", "-interaction=nonstopmode", "-file-line-error", mainFileName]
+            let texArgs = (previewBuffers == nil ? [] : ["-no-shell-escape"]) + ["-synctex=1", "-interaction=nonstopmode", "-file-line-error", mainFileName]
             appendLog("\n--- Pass 1: \(engine.executableName) \(mainFileName) ---\n")
             // Biber control files refer to the current preamble only.
             let bcfURL = stagingWorkDir.appendingPathComponent("\(mainBaseName).bcf")
@@ -406,13 +446,13 @@ public final class ShadowBuildEngine {
             }
 
         case .latexmk:
-            let args = ["-pdf", "-synctex=1", "-interaction=nonstopmode", "-file-line-error", mainFileName]
+            let args = (previewBuffers == nil ? [] : ["-norc","-no-shell-escape"]) + ["-pdf", "-synctex=1", "-interaction=nonstopmode", "-file-line-error", mainFileName]
             appendLog("\n--- Running latexmk \(mainFileName) ---\n")
             let res = runProcess(executable: enginePath, arguments: args, workingDirectory: stagingWorkDir, environment: env, onOutput: appendLog)
             exitCode = res.exitCode
 
         case .tectonic:
-            let args = ["--synctex", "--keep-logs", mainFileName]
+            let args = (previewBuffers == nil ? [] : ["--untrusted"]) + ["--synctex", "--keep-logs", mainFileName]
             appendLog("\n--- Running tectonic \(mainFileName) ---\n")
             let res = runProcess(executable: enginePath, arguments: args, workingDirectory: stagingWorkDir, environment: env, onOutput: appendLog)
             exitCode = res.exitCode

@@ -157,6 +157,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let manuscriptItem = NSMenuItem()
         let manuscript = NSMenu(title: "Manuscript")
+        manuscript.addItem(withTitle: "Ask Codex…", action: #selector(askCodex), keyEquivalent: "k").target = self
+        manuscript.addItem(withTitle: "Connect Codex Conversation…", action: #selector(connectCodex), keyEquivalent: "").target = self
+        manuscript.addItem(.separator())
         for (index, page) in ManuscriptPage.allCases.enumerated() {
             let item = manuscript.addItem(withTitle: page.rawValue + "…", action: #selector(showManuscript(_:)), keyEquivalent: index == 0 ? "r" : "")
             if index == 0 { item.keyEquivalentModifierMask = [.command, .option] }
@@ -247,6 +250,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindowController.openProjectFolder(URL(fileURLWithPath: path))
         rebuildRecentProjectsMenu()
     }
+
+    @objc private func askCodex() { mainWindowController.askCodex() }
+    @objc private func connectCodex() { mainWindowController.askCodex(connect: true) }
 
     @objc private func showManuscript(_ item: NSMenuItem) {
         mainWindowController.showManuscript(ManuscriptPage.allCases[item.tag])

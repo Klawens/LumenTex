@@ -7,6 +7,7 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
         didSet { applyThemeChrome() }
     }
 
+    public var onRequestCodex: (() -> Void)?
     public var onRequestForwardSync: ((Int) -> Void)?
     public var onRequestAutocomplete: (() -> Void)?
     public var onDismissAutocomplete: (() -> Void)?
@@ -586,8 +587,14 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
             baseMenu.insertItem(NSMenuItem.separator(), at: insertAt)
         }
 
+        let codex = NSMenuItem(title: "Ask Codex…", action: #selector(requestCodex), keyEquivalent: "k")
+        codex.target = self
+        baseMenu.insertItem(.separator(), at: 0)
+        baseMenu.insertItem(codex, at: 0)
         return baseMenu
     }
+
+    @objc private func requestCodex() { onRequestCodex?() }
 
     @objc private func applySpellSuggestion(_ sender: NSMenuItem) {
         guard let pair = sender.representedObject as? (NSRange, String) else { return }
