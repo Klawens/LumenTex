@@ -267,7 +267,10 @@ public enum EditorFontFamily: String, CaseIterable, Codable {
 public final class AppSettings {
     public static let shared = AppSettings()
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     private enum Keys {
         static let customTeXBinPath = "LumenTex.customTeXBinPath"
@@ -311,7 +314,7 @@ public final class AppSettings {
     public var editorFontSize: CGFloat {
         get {
             let val = defaults.double(forKey: Keys.editorFontSize)
-            return val >= 10 && val <= 32 ? CGFloat(val) : 14.5
+            return val >= 10 && val <= 32 ? CGFloat(val) : 15.5
         }
         set {
             let clamped = min(max(newValue, 10), 32)
@@ -360,7 +363,7 @@ public final class AppSettings {
                let style = UIFontStyle(rawValue: raw) {
                 return style
             }
-            return .claudeEditorial
+            return .appleClean
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.uiFontStyle)
@@ -401,7 +404,7 @@ public final class AppSettings {
                let id = EditorThemeID(rawValue: raw) {
                 return id
             }
-            return .autoSystem
+            return .oneDarkPro
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.editorThemeID)

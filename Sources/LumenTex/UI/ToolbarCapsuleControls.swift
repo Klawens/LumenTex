@@ -49,25 +49,13 @@ public final class EditorialIconCapsule: NSControl {
     }
 
     public override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let rect = bounds.insetBy(dx: 0.75, dy: 0.75)
         let pill = NSBezierPath(roundedRect: rect, xRadius: 8.5, yRadius: 8.5)
 
-        let fill: NSColor
-        if isPressed {
-            fill = isDark ? NSColor.white.withAlphaComponent(0.16) : NSColor.black.withAlphaComponent(0.11)
-        } else if isHovered {
-            fill = isDark ? NSColor.white.withAlphaComponent(0.11) : NSColor.black.withAlphaComponent(0.065)
-        } else {
-            fill = isDark ? NSColor.white.withAlphaComponent(0.055) : NSColor.black.withAlphaComponent(0.032)
+        if isPressed || isHovered {
+            NSColor.labelColor.withAlphaComponent(isPressed ? 0.13 : 0.065).setFill()
+            pill.fill()
         }
-        fill.setFill()
-        pill.fill()
-
-        let stroke = isDark ? NSColor.white.withAlphaComponent(isHovered ? 0.24 : 0.14) : NSColor.black.withAlphaComponent(isHovered ? 0.18 : 0.10)
-        stroke.setStroke()
-        pill.lineWidth = 0.75
-        pill.stroke()
 
         if let glyph = glyphText {
             let font = TexTypography.systemSerif(size: 13.5, weight: .semibold)
@@ -150,7 +138,7 @@ public final class EditorialDropdownCapsule: NSControl {
     }
 
     public override var intrinsicContentSize: NSSize {
-        let font = TexTypography.systemSerif(size: 12.0, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: 12.0, weight: .medium)
         let w = (currentTitle as NSString).size(withAttributes: [.font: font]).width
         return NSSize(width: min(maxWidth, max(78, ceil(w) + 44)), height: 26)
     }
@@ -189,7 +177,7 @@ public final class EditorialDropdownCapsule: NSControl {
     public override func draw(_ dirtyRect: NSRect) {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let rect = bounds.insetBy(dx: 0.75, dy: 0.75)
-        let pill = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2.0, yRadius: rect.height / 2.0)
+        let pill = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
 
         let fill: NSColor
         if isHovered {
@@ -215,7 +203,7 @@ public final class EditorialDropdownCapsule: NSControl {
         }
 
         // Editorial serif title (truncated cleanly if long)
-        let font = TexTypography.systemSerif(size: 12.0, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: 12.0, weight: .medium)
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingMiddle
         let attrs: [NSAttributedString.Key: Any] = [
@@ -265,7 +253,7 @@ public final class EditorialCompileCapsule: NSControl {
     }
 
     public override var intrinsicContentSize: NSSize {
-        NSSize(width: isCompiling ? 82 : 94, height: 26)
+        NSSize(width: isCompiling ? 89 : 102, height: 30)
     }
 
     public override func updateTrackingAreas() {
@@ -288,7 +276,7 @@ public final class EditorialCompileCapsule: NSControl {
 
     public override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 0.75, dy: 0.75)
-        let pill = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2.0, yRadius: rect.height / 2.0)
+        let pill = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
 
         NSGraphicsContext.saveGraphicsState()
         pill.addClip()
@@ -323,7 +311,7 @@ public final class EditorialCompileCapsule: NSControl {
         // Crisp icon + editorial serif label
         let symbol = isCompiling ? "stop.fill" : "play.fill"
         let title = (isCompiling ? "Stop" : "Compile") as NSString
-        let font = TexTypography.systemSerif(size: 12.2, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: NSColor.white
@@ -343,5 +331,19 @@ public final class EditorialCompileCapsule: NSControl {
         }
 
         title.draw(at: NSPoint(x: startX + iconW + gap, y: (bounds.height - tSz.height) / 2.0 + 0.5), withAttributes: attrs)
+    }
+}
+
+final class EditorialWordmark: NSView {
+    override var intrinsicContentSize: NSSize { NSSize(width: 116, height: 30) }
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let title = "LumenTex" as NSString
+        let attrs: [NSAttributedString.Key:Any] = [.font:TexTypography.systemSerif(size:18,weight:.bold),
+            .foregroundColor: dark ? NSColor.white : NSColor.black, .kern: -0.45]
+        let size = title.size(withAttributes: attrs)
+        title.draw(at: NSPoint(x:9,y:(bounds.height-size.height)/2),withAttributes:attrs)
+        NSColor(srgbRed:0.82,green:0.18,blue:0.23,alpha:1).setFill()
+        NSBezierPath(ovalIn:NSRect(x:11+size.width,y:8,width:4,height:4)).fill()
     }
 }

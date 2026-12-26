@@ -24,6 +24,7 @@ public final class MainWindowController: NSWindowController,
     private let buildEngine = ShadowBuildEngine()
     private let buildQueue = DispatchQueue(label: "com.lumentex.build", qos: .userInitiated)
     private var isCompiling = false
+    private var manuscript: ManuscriptSession?
     private var lastBuildResult: BuildResult?
 
     // Toolbar controls (unified Apple + Nature editorial glass capsules)
@@ -34,6 +35,7 @@ public final class MainWindowController: NSWindowController,
     private let compileCapsule = EditorialCompileCapsule()
     private let compileSpinner = NSProgressIndicator()
     private let cleanAuxButton = EditorialIconCapsule(symbolName: "trash", tooltip: "Clean Residual Build Files (.aux, .log, .fdb_latexmk, cache) (⇧⌘K)")
+    private let dayNight = EditorialIconCapsule(symbolName: "circle.lefthalf.filled", tooltip: "Switch the entire window between light and dark")
     private let symbolsButton = EditorialIconCapsule(glyphText: "∑", tooltip: "Math Symbols & LaTeX Snippets (⌥⌘I)")
     private let themeCapsuleButton = ThemeCapsuleButton()
 
@@ -75,9 +77,10 @@ public final class MainWindowController: NSWindowController,
     }
 
     public init() {
+        Self.applyAppearance()
         let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let initW = min(1240, max(760, visible.width - 60))
-        let initH = min(820, max(540, visible.height - 60))
+        let initW = min(1420, max(760, visible.width - 60))
+        let initH = min(900, max(540, visible.height - 60))
         let win = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: initW, height: initH),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -91,6 +94,8 @@ public final class MainWindowController: NSWindowController,
         super.init(window: win)
 
         win.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(updateAppearance),
+                                               name: AppSettings.didChangeNotification, object: nil)
         setupSplitLayout()
         setupToolbar()
         observeCursorChanges()
@@ -136,6 +141,7 @@ public final class MainWindowController: NSWindowController,
         contentView.wantsLayer = true
 
         sidebarVC.delegate = self
+        sidebarVC.openPage = { [weak self] page in self?.showManuscript(page) }
         editorVC.delegate = self
         previewVC.delegate = self
 
@@ -167,7 +173,7 @@ public final class MainWindowController: NSWindowController,
             statusBar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             statusBar.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             statusBar.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            statusBar.heightAnchor.constraint(equalToConstant: 24)
+            statusBar.heightAnchor.constraint(equalToConstant: 28)
         ])
 
         // Set clean initial split proportions: Sidebar 240, Editor 50%, Preview 50%
@@ -175,13 +181,13 @@ public final class MainWindowController: NSWindowController,
             guard let self = self else { return }
             let totalW = self.splitView.bounds.width
             guard totalW > 400 else { return }
-            let sidebarW: CGFloat = 240
+            let sidebarW: CGFloat = min(238, max(192, totalW * 0.17))
             self.splitView.setPosition(sidebarW, ofDividerAt: 0)
             self.splitView.setPosition(sidebarW + (totalW - sidebarW) * 0.5, ofDividerAt: 1)
         }
     }
 
-    // MARK: - NSSplitViewDelegate (Freely Resizable Sidebar 100–620px + Middle Divider!)
+    // MARK: - NSSplitViewDelegate (Freely Resizable Sidebar 52–620pt + Middle Divider!)
 
     public func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
         false
@@ -189,7 +195,7 @@ public final class MainWindowController: NSWindowController,
 
     public func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
         if dividerIndex == 0 {
-            return 100
+            return SidebarViewController.railWidth
         }
         let sidebarW = isSidebarCollapsed ? 0 : sidebarVC.view.frame.width
         return sidebarW + 240
@@ -204,7 +210,7 @@ public final class MainWindowController: NSWindowController,
     }
 
     public func splitViewDidResizeSubviews(_ notification: Notification) {
-        if !isSidebarCollapsed && sidebarVC.view.frame.width >= 100 {
+        if !isSidebarCollapsed && sidebarVC.view.frame.width >= SidebarViewController.railWidth {
             lastSidebarWidth = sidebarVC.view.frame.width
         }
         editorVC.view.needsLayout = true
@@ -227,7 +233,7 @@ public final class MainWindowController: NSWindowController,
         statusProjectLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         statusCloudBadge.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-        statusCloudBadge.textColor = NSColor(srgbRed: 0.11, green: 0.31, blue: 0.50, alpha: 1.0)
+        statusCloudBadge.textColor = NSColor.secondaryLabelColor
         statusCloudBadge.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         statusBuildLabel.font = TexTypography.uiFont(sizeDelta: -1.5, weight: .medium)
@@ -250,8 +256,8 @@ public final class MainWindowController: NSWindowController,
         let row = NSStackView(views: [
             statusProjectLabel,
             statusCloudBadge,
-            spacer,
             statusBuildLabel,
+            spacer,
             statusWordCountLabel,
             statusCursorLabel
         ])
@@ -272,14 +278,38 @@ public final class MainWindowController: NSWindowController,
         ])
     }
 
+    private static func applyAppearance() {
+        let id = AppSettings.shared.editorThemeID
+        if id == .autoSystem {
+            NSApp.appearance = nil
+        } else {
+            let name: NSAppearance.Name = EditorTheme.theme(for: id).isDark ? .darkAqua : .aqua
+            if NSApp.appearance?.name != name { NSApp.appearance = NSAppearance(named: name) }
+        }
+    }
+
+    @objc private func updateAppearance() {
+        Self.applyAppearance()
+        window?.effectiveAppearance.performAsCurrentDrawingAppearance {
+            statusBar.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            previewVC.refreshPaperColor()
+        }
+    }
+
     private func setupToolbar() {
         let toolbar = NSToolbar(identifier: "LumenTexMainToolbar")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         window?.toolbar = toolbar
-        window?.toolbarStyle = .unifiedCompact
+        window?.titleVisibility = .hidden
+        window?.toolbarStyle = .unified
 
+        dayNight.onPress = { [weak self] in
+            guard let self, let win = self.window else { return }
+            let dark = win.effectiveAppearance.bestMatch(from: [.darkAqua,.aqua]) == .darkAqua
+            AppSettings.shared.editorThemeID = dark ? .paperLight : .oneDarkPro
+        }
         sidebarButton.onPress = { [weak self] in self?.toggleSidebar() }
         openFolderButton.onPress = { [weak self] in self?.openProjectDialog() }
 
@@ -287,10 +317,7 @@ public final class MainWindowController: NSWindowController,
         mainTexCapsule.onSelect = { [weak self] _, opt in
             guard let self = self, let url = opt.representedObject as? URL else { return }
             guard !self.isCompiling else { self.rebuildMainTexPopup(); return }
-            self.mainTexURL = url.standardizedFileURL
-            self.sidebarVC.updateMainTex(self.mainTexURL)
-            self.rebuildProjectIntelligenceIndex()
-            self.scheduleWordCountRefresh()
+            self.sidebar(self.sidebarVC, didSetMainTex: url)
         }
 
         engineCapsule.options = TeXEngine.allCases.map {
@@ -451,8 +478,32 @@ public final class MainWindowController: NSWindowController,
         }
     }
 
+    private var markerJob: DispatchWorkItem?
+    private var markerRevision = 0
+
+    private func refreshMarkers(after delay: TimeInterval = 0) {
+        markerRevision += 1
+        markerJob?.cancel()
+        guard let root = projectRootURL, let main = mainTexURL else { return }
+        let revision = markerRevision
+        let buffers = editorVC.openTabs.filter { $0.isDirty }.reduce(into: [URL:String]()) {
+            $0[$1.url.standardizedFileURL] = $1.content
+        }
+        let job = DispatchWorkItem { [weak self] in
+            let markers = ProjectMarkers.detect(root: root, main: main, buffers: buffers)
+            DispatchQueue.main.async {
+                guard let self, self.markerRevision == revision,
+                      self.projectRootURL == root, self.mainTexURL == main else { return }
+                self.sidebarVC.updateMarkers(markers)
+            }
+        }
+        markerJob = job
+        indexQueue.asyncAfter(deadline: .now() + delay, execute: job)
+    }
+
     private func rebuildProjectIntelligenceIndex(invalidating: Set<URL> = []) {
         guard let root = projectRootURL else { return }
+        refreshMarkers()
         let mainURL = mainTexURL
         indexGeneration += 1
         let generation = indexGeneration, index = projectIndex
@@ -494,10 +545,14 @@ public final class MainWindowController: NSWindowController,
 
     public func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+        item.autovalidates = false
+        if #available(macOS 26.0, *) { item.isBordered = false }
         switch itemIdentifier {
         case ToolbarID.leftGroup:
             item.label = "Project"
-            let stack = NSStackView(views: [sidebarButton, openFolderButton])
+            let brand = EditorialWordmark(frame: .zero)
+            let stack = NSStackView(views: [brand, sidebarButton, openFolderButton])
+            stack.setCustomSpacing(16,after:brand)
             stack.orientation = .horizontal
             stack.spacing = 7
             stack.alignment = .centerY
@@ -511,7 +566,7 @@ public final class MainWindowController: NSWindowController,
             item.view = stack
         case ToolbarID.rightGroup:
             item.label = "Studio"
-            let stack = NSStackView(views: [cleanAuxButton, symbolsButton, themeCapsuleButton])
+            let stack = NSStackView(views: [symbolsButton, dayNight, themeCapsuleButton])
             stack.orientation = .horizontal
             stack.spacing = 7
             stack.alignment = .centerY
@@ -558,6 +613,8 @@ public final class MainWindowController: NSWindowController,
         guard confirmLeavingProject() else { return }
         compileOnSaveDebounce?.cancel()
         let stdFolder = folderURL.standardizedFileURL
+        finishManuscriptHistory()
+        manuscript = ManuscriptSession(root: stdFolder, owner: self)
         projectRootURL = stdFolder
         savedByBuild.removeAll()
         rebuildPending = false
@@ -571,8 +628,15 @@ public final class MainWindowController: NSWindowController,
                 }
                 return true
             })
+            if dropped || !inputs.isEmpty || urls.contains(where: { ManuscriptHistory.isText($0.path) && !FileKind.isBuildArtifact($0) }) {
+                self.manuscript?.record("Saved changes")
+            }
             guard dropped || !inputs.isEmpty else { return }
-            self.rebuildProjectIntelligenceIndex(invalidating: inputs)
+            if dropped || self.sidebarVC.treeNeedsRefresh(for: inputs) {
+                self.refreshProjectTree()
+            } else {
+                self.rebuildProjectIntelligenceIndex(invalidating: inputs)
+            }
             self.scheduleWordCountRefresh()
             self.scheduleAutomaticBuild()
         }
@@ -583,8 +647,7 @@ public final class MainWindowController: NSWindowController,
         previewVC.clearCompiledPDF()
 
         window?.title = "LumenTex — \(stdFolder.lastPathComponent)"
-        let parentName = stdFolder.deletingLastPathComponent().lastPathComponent
-        statusProjectLabel.stringValue = parentName.isEmpty ? stdFolder.lastPathComponent : "\(parentName)/\(stdFolder.lastPathComponent)"
+        statusProjectLabel.stringValue = "▸  " + stdFolder.lastPathComponent
         statusProjectLabel.toolTip = stdFolder.path
 
         // Indicate shadow build protection for iCloud/Google Drive or special-symbol paths
@@ -600,7 +663,7 @@ public final class MainWindowController: NSWindowController,
         }
 
         // Detect main .tex and scan tree
-        mainTexURL = ProjectScanner.detectMainTexFile(in: stdFolder)
+        mainTexURL = MarkerPreferences(root: stdFolder).selected(.main, main: nil) ?? ProjectScanner.detectMainTexFile(in: stdFolder)
         if let initFile = initialFile, initFile.pathExtension.lowercased() == "tex" {
             if let text = try? String(contentsOf: initFile, encoding: .utf8),
                text.contains("\\documentclass") {
@@ -626,6 +689,7 @@ public final class MainWindowController: NSWindowController,
         }
 
         statusBuildLabel.stringValue = "Ready"
+        manuscript?.record("Project opened", debounce: false)
     }
 
     public func refreshProjectTree() {
@@ -712,6 +776,8 @@ public final class MainWindowController: NSWindowController,
         if targetMain == nil, let active = editorVC.activeTab?.url, active.pathExtension.lowercased() == "tex" {
             targetMain = active
             mainTexURL = active
+            sidebarVC.updateMainTex(active)
+            refreshMarkers()
         }
         guard let mainURL = targetMain else {
             statusBuildLabel.stringValue = "No .tex file selected"
@@ -734,6 +800,7 @@ public final class MainWindowController: NSWindowController,
         editorVC.resetBuildLogForNewBuild()
 
         let engine = selectedEngine
+        let archive = manuscript
         let customBin = AppSettings.shared.customTeXBinPath
 
         buildQueue.async { [weak self] in
@@ -750,6 +817,7 @@ public final class MainWindowController: NSWindowController,
                 }
             )
 
+            archive?.recordBuild(result)
             DispatchQueue.main.async {
                 self.isCompiling = false
                 defer {
@@ -762,7 +830,7 @@ public final class MainWindowController: NSWindowController,
                 self.lastBuildResult = result
                 self.compileCapsule.isCompiling = false
                 self.compileSpinner.stopAnimation(nil)
-                self.statusBuildLabel.stringValue = result.summaryMessage
+                self.statusBuildLabel.stringValue = (result.success ? "✓   " : "") + result.summaryMessage
                 self.editorVC.updateBuildResult(result)
 
                 if let pdfURL = result.outputPDFURL {
@@ -924,7 +992,7 @@ public final class MainWindowController: NSWindowController,
         sidebarVC.view.isHidden = isSidebarCollapsed
         splitView.adjustSubviews()
         if !isSidebarCollapsed {
-            let targetW = min(max(lastSidebarWidth, 140), 560)
+            let targetW = min(max(lastSidebarWidth, SidebarViewController.railWidth), 620)
             splitView.setPosition(targetW, ofDividerAt: 0)
         }
     }
@@ -1000,6 +1068,9 @@ public final class MainWindowController: NSWindowController,
 
     public func sidebar(_ sidebar: SidebarViewController, didSetMainTex url: URL) {
         guard !isCompiling else { sidebarVC.updateMainTex(mainTexURL); return }
+        if let root = projectRootURL {
+            MarkerPreferences(root: root).set(.main, main: nil, to: url)
+        }
         mainTexURL = url.standardizedFileURL
         rebuildProjectIntelligenceIndex()
         scheduleWordCountRefresh()
@@ -1027,10 +1098,12 @@ public final class MainWindowController: NSWindowController,
     // MARK: - EditorPaneDelegate
 
     public func editorPane(_ pane: EditorPaneViewController, didChangeActiveDocument url: URL?, content: String) {
+        sidebarVC.markActiveFile(url)
         outlineGeneration += 1
         outlineWork?.cancel()
         let revision = outlineGeneration
         if let u = url, FileKind.detect(for: u) == .latex {
+            refreshMarkers(after: 0.45)
             let work = DispatchWorkItem { [weak self] in
                 let outline = ProjectScanner.extractOutline(from: content)
                 DispatchQueue.main.async {
@@ -1048,6 +1121,7 @@ public final class MainWindowController: NSWindowController,
     }
 
     public func editorPane(_ pane: EditorPaneViewController, didSaveDocument url: URL) {
+        manuscript?.record("Saved changes")
         // Only refresh sidebar if this is a brand-new .tex file not yet tracked (avoids disrupting folder state on ⌘S)
         let stdURL = url.standardizedFileURL
         if stdURL.pathExtension.lowercased() == "tex", !allTexFiles.contains(stdURL) {
@@ -1154,6 +1228,7 @@ public final class MainWindowController: NSWindowController,
 
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard confirmLeavingProject() else { return false }
+        finishManuscriptHistory()
         editorVC.closeAllTabs()
         return true
     }
@@ -1173,5 +1248,42 @@ public final class MainWindowController: NSWindowController,
             }
         }
         return true
+    }
+}
+
+extension MainWindowController {
+    var manuscriptEngine: String { selectedEngine.rawValue }
+    var manuscriptLog: String { lastBuildResult?.mainTexURL == mainTexURL ? lastBuildResult?.logOutput ?? "" : "" }
+    var canEditHistory: Bool { !isCompiling && window?.attachedSheet == nil && !editorVC.hasUnsavedChanges }
+
+    func finishManuscriptHistory() {
+        manuscript?.close()
+        manuscript = nil
+    }
+
+    func showManuscript(_ page: ManuscriptPage) {
+        guard let manuscript else { openProjectDialog(); return }
+        manuscript.show(page)
+    }
+
+    func historyWarning(_ message: String) {
+        statusBuildLabel.stringValue = "History · " + message
+    }
+
+    func locateManuscriptFile(_ url: URL, line: Int, sync: Bool) {
+        window?.makeKeyAndOrderFront(nil)
+        handleOpenFile(url, line: line)
+        if sync, let root = projectRootURL, let main = mainTexURL {
+            performForwardSync(url: url, line: line, projectRoot: root, mainTexURL: main)
+        }
+    }
+
+    func didEditManuscript() {
+        lastBuildResult = nil
+        editorVC.closeMissingCleanTabs()
+        editorVC.checkOpenTabsForExternalChanges()
+        previewVC.checkExternalChanges()
+        refreshProjectTree()
+        statusBuildLabel.stringValue = "Updated saved files · Recompile to refresh the PDF"
     }
 }

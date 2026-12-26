@@ -42,6 +42,7 @@ public final class PreviewPaneViewController: NSViewController {
     }
 
     // Tab bar
+    private let tabBarBg = NSView()
     private let tabBarScroll = NSScrollView()
     private let tabStack = NSStackView()
 
@@ -91,7 +92,7 @@ public final class PreviewPaneViewController: NSViewController {
 
     private func setupUI() {
         // Tab bar
-        let tabBarBg = NSView()
+
         tabBarBg.wantsLayer = true
         tabBarBg.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         tabBarBg.translatesAutoresizingMaskIntoConstraints = false
@@ -104,7 +105,7 @@ public final class PreviewPaneViewController: NSViewController {
         tabStack.orientation = .horizontal
         tabStack.alignment = .centerY
         tabStack.spacing = 4
-        tabStack.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+        tabStack.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         tabStack.translatesAutoresizingMaskIntoConstraints = false
         tabBarScroll.documentView = tabStack
         tabBarBg.addSubview(tabBarScroll)
@@ -115,7 +116,7 @@ public final class PreviewPaneViewController: NSViewController {
         tabBarBg.addSubview(tabSep)
 
         NSLayoutConstraint.activate([
-            tabBarBg.heightAnchor.constraint(equalToConstant: 34),
+            tabBarBg.heightAnchor.constraint(equalToConstant: 39),
             tabBarScroll.topAnchor.constraint(equalTo: tabBarBg.topAnchor),
             tabBarScroll.bottomAnchor.constraint(equalTo: tabBarBg.bottomAnchor),
             tabBarScroll.leadingAnchor.constraint(equalTo: tabBarBg.leadingAnchor),
@@ -144,7 +145,8 @@ public final class PreviewPaneViewController: NSViewController {
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
         pdfView.displaysPageBreaks = true
-        pdfView.backgroundColor = NSColor.windowBackgroundColor
+        refreshPaperColor()
+        pdfView.pageBreakMargins = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         pdfView.onInverseSync = { [weak self] page, x, y in
             guard let self = self else { return }
             if self.activeTab?.contentType == .compiledPDF {
@@ -190,7 +192,15 @@ public final class PreviewPaneViewController: NSViewController {
             ])
         }
 
-        let mainStack = NSStackView(views: [tabBarBg, findBar, controlsBar, contentContainer])
+        let tools = NSStackView(views: [tabBarBg, controlsBar])
+        tools.orientation = .horizontal
+        tools.alignment = .centerY
+        tools.spacing = 0
+        let tabMin = tabBarBg.widthAnchor.constraint(greaterThanOrEqualToConstant: 112)
+        tabMin.priority = .defaultHigh
+        tabMin.isActive = true
+        tabBarBg.setContentHuggingPriority(.defaultLow,for:.horizontal)
+        let mainStack = NSStackView(views: [tools, findBar, contentContainer])
         mainStack.orientation = .vertical
         mainStack.alignment = .width
         mainStack.spacing = 0
@@ -208,9 +218,20 @@ public final class PreviewPaneViewController: NSViewController {
         refreshActiveTabDisplay(preservePosition: false)
     }
 
+    func refreshPaperColor() {
+        let dark = NSApp.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
+        let surface = dark ? NSColor(srgbRed:0.13,green:0.135,blue:0.152,alpha:1) :
+            NSColor(srgbRed:0.91,green:0.905,blue:0.89,alpha:1)
+        pdfView.backgroundColor = surface
+        let bar = dark ? NSColor(srgbRed:0.12,green:0.124,blue:0.14,alpha:1) :
+            NSColor(srgbRed:0.98,green:0.976,blue:0.966,alpha:1)
+        tabBarBg.layer?.backgroundColor = bar.cgColor
+        controlsBar.layer?.backgroundColor = bar.cgColor
+    }
+
     private func setupControlsBar() {
         controlsBar.wantsLayer = true
-        controlsBar.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.55).cgColor
+        controlsBar.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         controlsBar.translatesAutoresizingMaskIntoConstraints = false
 
         configureIconBtn(prevPageBtn, symbol: "chevron.left", tooltip: "Previous Page", action: #selector(goPrevPage))
@@ -222,30 +243,27 @@ public final class PreviewPaneViewController: NSViewController {
 
         pageLabel.font = TexTypography.uiMono(sizeDelta: -1.5)
         pageLabel.textColor = .secondaryLabelColor
-        pageLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        pageLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
         zoomLabel.font = TexTypography.uiMono(sizeDelta: -1.5)
         zoomLabel.textColor = .secondaryLabelColor
         zoomLabel.alignment = .center
-        zoomLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        zoomLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
         syncHintLabel.font = TexTypography.uiFont(sizeDelta: -2.0)
         syncHintLabel.textColor = .tertiaryLabelColor
         syncHintLabel.lineBreakMode = .byTruncatingTail
         syncHintLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
         let row = NSStackView(views: [
             prevPageBtn, pageLabel, nextPageBtn,
-            zoomOutBtn, zoomLabel, zoomInBtn, fitWidthBtn,
-            spacer,
-            syncHintLabel, searchToggleBtn
+            zoomOutBtn, zoomLabel, zoomInBtn, fitWidthBtn, searchToggleBtn
         ])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 6
+        row.spacing = 9
+        row.setCustomSpacing(20,after:nextPageBtn)
+        row.setCustomSpacing(16,after:fitWidthBtn)
         row.translatesAutoresizingMaskIntoConstraints = false
         controlsBar.addSubview(row)
 
@@ -255,7 +273,7 @@ public final class PreviewPaneViewController: NSViewController {
         controlsBar.addSubview(sep)
 
         NSLayoutConstraint.activate([
-            controlsBar.heightAnchor.constraint(equalToConstant: 28),
+            controlsBar.heightAnchor.constraint(equalToConstant: 39),
             row.leadingAnchor.constraint(equalTo: controlsBar.leadingAnchor, constant: 8),
             row.trailingAnchor.constraint(equalTo: controlsBar.trailingAnchor, constant: -8),
             row.centerYAnchor.constraint(equalTo: controlsBar.centerYAnchor),
@@ -537,7 +555,7 @@ public final class PreviewPaneViewController: NSViewController {
         guard activeTab?.contentType != .imageFile else { return }
         if let doc = pdfView.document, doc.pageCount > 0 {
             let cur = (pdfView.currentPage.map { doc.index(for: $0) } ?? 0) + 1
-            pageLabel.stringValue = "Page \(cur) / \(doc.pageCount)"
+            pageLabel.stringValue = "\(cur) / \(doc.pageCount)"
             zoomLabel.stringValue = "\(Int(round(pdfView.scaleFactor * 100)))%"
         } else {
             pageLabel.stringValue = "No PDF"
@@ -557,10 +575,17 @@ public final class PreviewPaneViewController: NSViewController {
             let isActive = (idx == activeTabIndex)
             let container = NSView()
             container.wantsLayer = true
-            container.layer?.cornerRadius = 5
-            container.layer?.backgroundColor = isActive
-                ? NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
-                : NSColor.clear.cgColor
+            if isActive {
+                let rule = NSView()
+                rule.translatesAutoresizingMaskIntoConstraints = false
+                rule.wantsLayer = true
+                rule.layer?.backgroundColor = NSColor(srgbRed: 0.80, green: 0.19, blue: 0.23, alpha: 1).cgColor
+                container.addSubview(rule)
+                NSLayoutConstraint.activate([rule.heightAnchor.constraint(equalToConstant: 2),
+                    rule.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                    rule.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                    rule.bottomAnchor.constraint(equalTo: container.bottomAnchor)])
+            }
             container.translatesAutoresizingMaskIntoConstraints = false
 
             let iconName: String
@@ -571,7 +596,7 @@ public final class PreviewPaneViewController: NSViewController {
             }
 
             let iconView = NSImageView(image: NSImage(systemSymbolName: iconName, accessibilityDescription: nil) ?? NSImage())
-            iconView.contentTintColor = isActive ? .controlAccentColor : .secondaryLabelColor
+            iconView.contentTintColor = isActive ? .systemRed : .secondaryLabelColor
             iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
 
             let titleBtn = NSButton(title: tab.title, target: self, action: #selector(handleTabClicked(_:)))
@@ -602,7 +627,7 @@ public final class PreviewPaneViewController: NSViewController {
             container.addSubview(row)
 
             NSLayoutConstraint.activate([
-                container.heightAnchor.constraint(equalToConstant: 24),
+                container.heightAnchor.constraint(equalToConstant: 38),
                 row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
                 row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
                 row.centerYAnchor.constraint(equalTo: container.centerYAnchor)

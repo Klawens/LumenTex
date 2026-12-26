@@ -4,6 +4,30 @@ A fast, native macOS LaTeX editor and compiler built with Swift, AppKit, and PDF
 
 ---
 
+## Editorial workspace
+
+Nature Observatory is the default dark theme. Existing theme choices are preserved. The half-circle toolbar button switches the window between Nature Editorial and Nature Observatory. Choose Auto in the theme menu to follow macOS.
+
+Files and Outline share the sidebar. When both lists fit, both expand. When space is limited, select one heading to expand its list and collapse the other. Resizing back restores both lists automatically. Short windows use the Files and Outline switcher. Review, History, References and Inspector are also available from the Manuscript menu.
+
+## Sidebar navigation
+
+The red **MAIN** icon follows the selected TeX entry point, regardless of filename. LumenTex follows literal `\input`, `\include` and `\subfile` paths to find **REF** bibliographies (purple) and **FIG** folders (green). It recognizes common BibTeX and biblatex commands, `\graphicspath` and paths in `\includegraphics`. Right-click a bibliography or folder to override a marker for the current main file or reset it to automatic detection. These choices stay on this Mac and do not change LaTeX source.
+
+From 96 to 155 points the sidebar retains filenames and stacks markers below them. Below 96 points the sidebar keeps **MAIN**, **REF** and **FIG** badges under their icons. Other controls use icons only. Drag down to 52 points for the narrowest layout. The top icons open Files and Outline menus. Click a colored shortcut to open its target, or choose from a menu for multiple targets and folder contents. Hover for a path, or right-click a shortcut to change its destination.
+
+## Version 2.0 · Manuscript
+
+Open a dedicated paper folder, save your changes, then choose **Manuscript → Review** (⌥⌘R). Select **Start History** once per project to use the saved files as the first review baseline. Start history before asking another editor to make changes. The regular editing and preview panes stay in place.
+
+- **Review** shows changes to saved files since the last accepted version. Click Locate to jump to source, or filter for changed numbers. Accept updates the review baseline. Reject reverts the selected change on disk after confirmation. Rejecting an added file moves it to the Trash. Review compares contiguous line edits and highlights changed words. Matching table rows and paragraphs ending in `\par` can be reviewed separately. Whole-file comparisons cover binary and non-UTF-8 files. Formula rendering is optional and works best with self-contained math.
+- **History** keeps snapshots of saved project files, including local figures. Successful builds also capture staged inputs, the main file, the engine and the resulting PDF. Use Milestone to name a version. Browse files, compare an older text file against disk, restore individual changes or restore inputs together. Restoring inputs leaves new files in place and excludes the selected revision's main PDF. Recompile after restoring. A recovery milestone precedes file changes. Inspect that milestone if an interrupted multi-file operation needs recovery.
+- **PDF comparison** shows two saved editions of the same main document. Page numbers are aligned by position. The changed-page list uses rendered pixels and page geometry, so reflow can affect subsequent pages. An on-disk snapshot can contain an earlier PDF. Use successful build versions when matching source to output matters.
+- **References** lists citation contexts and definitions across saved TeX and BibTeX files. Filter missing, duplicate, unused or incomplete entries, rename recognized keys or append an entry to a UTF-8 bibliography. Import DOI also accepts pasted BibTeX. Only an explicit DOI lookup sends the entered identifier to Crossref.
+- **Inspector** checks common references, labels, file paths, placeholders and box warnings from the last build. Numbers groups common metric values and sample counts with their source lines for human review. PDF lists page size, possible blank pages, font resources and raster dimensions. The scan includes inactive files and uses syntax patterns. Macros, alternative paths or differences between experimental settings may require manual interpretation.
+
+History lives under `~/Library/Application Support/LumenTex/History/`, keyed by project path. Files with identical content share one local copy per project. History retains the newest 60 automatic versions, the newest 10 successful builds, named and recovery milestones, and the review baseline. Moving a project starts a separate history. Hidden files, symbolic links, external dependencies and unsaved buffers are excluded. The archive includes common TeX sources, bibliography files, local styles, images, PDFs, fonts, text and tabular data. Keep an independent backup of the entire project.
+
 ## Version 1.1
 
 - Enable auto-compilation in Settings to rebuild after saves and external input changes. Consecutive changes are coalesced. An updated input supersedes a running automatic build. Save outstanding edits before automatic compilation resumes.

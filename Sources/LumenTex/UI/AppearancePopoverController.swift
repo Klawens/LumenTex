@@ -42,7 +42,7 @@ public final class ThemeCapsuleButton: NSControl {
 
     public override var intrinsicContentSize: NSSize {
         let title = shortTitle(for: activeThemeID) as NSString
-        let font = TexTypography.systemSerif(size: 12.0, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
         let w = title.size(withAttributes: [.font: font]).width
         return NSSize(width: ceil(w) + 46, height: 26)
     }
@@ -107,7 +107,7 @@ public final class ThemeCapsuleButton: NSControl {
 
         // Serif theme title
         let title = shortTitle(for: activeThemeID) as NSString
-        let font = TexTypography.systemSerif(size: 12.0, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: NSColor.labelColor

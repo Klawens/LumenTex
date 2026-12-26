@@ -61,7 +61,7 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
         isContinuousSpellCheckingEnabled = false
         isGrammarCheckingEnabled = false
         smartInsertDeleteEnabled = false
-        textContainerInset = NSSize(width: 8, height: 10)
+        textContainerInset = NSSize(width: 15, height: 15)
         layoutManager?.delegate = self
         applyThemeChrome()
     }

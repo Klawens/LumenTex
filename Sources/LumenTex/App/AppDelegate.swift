@@ -33,6 +33,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard mainWindowController?.confirmLeavingProject() != false else { return .terminateCancel }
+        mainWindowController?.finishManuscriptHistory()
         return .terminateNow
     }
 
@@ -154,6 +155,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenuItem.submenu = buildMenu
         mainMenu.addItem(buildMenuItem)
 
+        let manuscriptItem = NSMenuItem()
+        let manuscript = NSMenu(title: "Manuscript")
+        for (index, page) in ManuscriptPage.allCases.enumerated() {
+            let item = manuscript.addItem(withTitle: page.rawValue + "…", action: #selector(showManuscript(_:)), keyEquivalent: index == 0 ? "r" : "")
+            if index == 0 { item.keyEquivalentModifierMask = [.command, .option] }
+            item.tag = index
+            item.target = self
+        }
+        manuscriptItem.submenu = manuscript
+        mainMenu.addItem(manuscriptItem)
+
         // 6. View Menu
         let viewMenuItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
@@ -236,6 +248,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         rebuildRecentProjectsMenu()
     }
 
+    @objc private func showManuscript(_ item: NSMenuItem) {
+        mainWindowController.showManuscript(ManuscriptPage.allCases[item.tag])
+    }
+
     @objc private func showSettings() {
         if settingsWindowController == nil {
             settingsWindowController = SettingsWindowController()
@@ -271,6 +287,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func closeActiveTab() {
+        if let key = NSApp.keyWindow, key !== mainWindowController.window {
+            key.performClose(nil)
+            return
+        }
         mainWindowController.editorVC.closeActiveTab()
     }
 

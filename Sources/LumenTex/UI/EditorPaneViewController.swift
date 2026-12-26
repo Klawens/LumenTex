@@ -156,7 +156,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         tabStack.orientation = .horizontal
         tabStack.alignment = .centerY
         tabStack.spacing = 4
-        tabStack.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+        tabStack.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         tabStack.translatesAutoresizingMaskIntoConstraints = false
         tabBarScroll.documentView = tabStack
 
@@ -167,7 +167,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         tabBarBg.addSubview(tabSep)
 
         NSLayoutConstraint.activate([
-            tabBarBg.heightAnchor.constraint(equalToConstant: 34),
+            tabBarBg.heightAnchor.constraint(equalToConstant: 39),
             tabBarScroll.topAnchor.constraint(equalTo: tabBarBg.topAnchor),
             tabBarScroll.bottomAnchor.constraint(equalTo: tabBarBg.bottomAnchor),
             tabBarScroll.leadingAnchor.constraint(equalTo: tabBarBg.leadingAnchor),
@@ -188,6 +188,8 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
         // Side-by-side Gutter + ScrollView container (pure layer-backed, zero NSRulerView glitches!)
         editorContainer.wantsLayer = true
+        editorContainer.clipsToBounds = true
+        editorContainer.layer?.masksToBounds = true
         editorContainer.translatesAutoresizingMaskIntoConstraints = false
 
         editorScrollView.wantsLayer = true
@@ -256,7 +258,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         gutterView.onClickDiagnostic = { [weak self] line, diags, rect in
             self?.showDiagnosticPopover(line: line, diagnostics: diags, rect: rect)
         }
-        gutterWidthConstraint = gutterView.widthAnchor.constraint(equalToConstant: 44)
+        gutterWidthConstraint = gutterView.widthAnchor.constraint(equalToConstant: gutterView.gutterWidth)
         gutterView.onWidthChanged = { [weak self] newW in
             self?.gutterWidthConstraint.constant = newW
             self?.syncTextContainerWidth()
@@ -704,6 +706,12 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         closeTab(at: idx)
     }
 
+    func closeMissingCleanTabs() {
+        for i in openTabs.indices.reversed() where !openTabs[i].isDirty && !FileManager.default.fileExists(atPath: openTabs[i].url.path) {
+            closeTab(at: i)
+        }
+    }
+
     public func closeAllTabs() {
         openTabs.removeAll()
         activeTabIndex = nil
@@ -917,10 +925,17 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private func makeTabPill(index: Int, tab: EditorDocumentTab, isActive: Bool) -> NSView {
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.cornerRadius = 5
-        container.layer?.backgroundColor = isActive
-            ? NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
-            : NSColor.clear.cgColor
+        if isActive {
+            let rule = NSView()
+            rule.translatesAutoresizingMaskIntoConstraints = false
+            rule.wantsLayer = true
+            rule.layer?.backgroundColor = NSColor(srgbRed: 0.80, green: 0.19, blue: 0.23, alpha: 1).cgColor
+            container.addSubview(rule)
+            NSLayoutConstraint.activate([rule.heightAnchor.constraint(equalToConstant: 2),
+                rule.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                rule.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                rule.bottomAnchor.constraint(equalTo: container.bottomAnchor)])
+        }
         container.translatesAutoresizingMaskIntoConstraints = false
 
         let theme = currentEditorTheme()
@@ -941,7 +956,10 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         closeBtn.action = #selector(handleTabCloseClicked(_:))
         closeBtn.contentTintColor = theme.gutterText
 
-        let row = NSStackView(views: [titleBtn, closeBtn])
+        let icon = NSImageView(image: NSImage(systemSymbolName: tab.kind == .bibtex ? "books.vertical" : "doc.text", accessibilityDescription: nil) ?? NSImage())
+        icon.symbolConfiguration = .init(pointSize: 11, weight: .medium)
+        icon.contentTintColor = isActive ? theme.section : theme.gutterText
+        let row = NSStackView(views: [icon, titleBtn, closeBtn])
         row.orientation = .horizontal
         row.spacing = 4
         row.alignment = .centerY
@@ -949,7 +967,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         container.addSubview(row)
 
         NSLayoutConstraint.activate([
-            container.heightAnchor.constraint(equalToConstant: 24),
+            container.heightAnchor.constraint(equalToConstant: 38),
             row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
             row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
             row.centerYAnchor.constraint(equalTo: container.centerYAnchor)

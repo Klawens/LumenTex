@@ -26,7 +26,7 @@ public final class LineNumberGutterView: NSView {
     public var onClickDiagnostic: ((Int, [BuildDiagnostic], NSRect) -> Void)?
     public var onWidthChanged: ((CGFloat) -> Void)?
 
-    public private(set) var gutterWidth: CGFloat = 44
+    public private(set) var gutterWidth: CGFloat = 32
 
     private var foldHitRects: [(line: Int, rect: NSRect)] = []
     private var diagnosticHitRects: [(line: Int, rect: NSRect)] = []
@@ -36,10 +36,16 @@ public final class LineNumberGutterView: NSView {
     public init(textView: NSTextView, scrollView: NSScrollView) {
         self.textView = textView
         self.scrollView = scrollView
-        super.init(frame: NSRect(x: 0, y: 0, width: 44, height: 600))
+        super.init(frame: NSRect(x: 0, y: 0, width: 32, height: 600))
         wantsLayer = true
+        clipsToBounds = true
+        layer?.masksToBounds = true
         translatesAutoresizingMaskIntoConstraints = false
 
+        if let storage = textView.textStorage {
+            NotificationCenter.default.addObserver(self, selector: #selector(storageEdited(_:)),
+                name: NSTextStorage.didProcessEditingNotification, object: storage)
+        }
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self,
@@ -81,16 +87,51 @@ public final class LineNumberGutterView: NSView {
         needsDisplay = true
     }
 
+    private var numberSize: CGFloat {
+        min(12, max(9.5, (textView?.font?.pointSize ?? 14) - 3.5))
+    }
+
+    private var lineStarts = [0]
+    private var linesDirty = true
+
+    @objc private func storageEdited(_ note: Notification) {
+        guard let storage = note.object as? NSTextStorage, storage.editedMask.contains(.editedCharacters) else { return }
+        linesDirty = true
+        needsDisplay = true
+    }
+
     private func updateThicknessIfNeeded() {
         guard let tv = textView else { return }
-        let lineCount = max(1, tv.string.components(separatedBy: "\n").count)
-        let digits = max(2, String(lineCount).count)
-        let fontScale = max(0.85, min(1.3, (tv.font?.pointSize ?? 14.0) / 14.0))
-        let desired = ceil(CGFloat(digits) * 7.2 * fontScale + 24.0)
-        if abs(gutterWidth - desired) > 1 {
+        if linesDirty {
+            linesDirty = false
+            let source = tv.string as NSString
+            lineStarts = [0]
+            var start = 0
+            while start < source.length {
+                start = NSMaxRange(source.lineRange(for: NSRange(location: start, length: 0)))
+                if start < source.length || (CharacterSet.newlines as NSCharacterSet).characterIsMember(source.character(at: start - 1)) {
+                    lineStarts.append(start)
+                }
+            }
+        }
+        let digits = max(2, String(lineStarts.count).count)
+        let sample = String(repeating: "8", count: digits) as NSString
+        let font = NSFont.monospacedDigitSystemFont(ofSize: numberSize, weight: .semibold)
+        // Eight points for diagnostics, nine for folding. Neither overlaps the digits.
+        let desired = ceil(sample.size(withAttributes: [.font: font]).width) + 17
+        if desired != gutterWidth {
             gutterWidth = desired
             onWidthChanged?(desired)
         }
+    }
+
+    private func firstVisibleLine(at offset: Int) -> Int {
+        var lower = 0, upper = lineStarts.count
+        while lower < upper {
+            let mid = (lower + upper) / 2
+            if lineStarts[mid] <= offset { lower = mid + 1 } else { upper = mid }
+        }
+        return max(0, lower - 1)
     }
 
     public override func mouseDown(with event: NSEvent) {
@@ -113,6 +154,10 @@ public final class LineNumberGutterView: NSView {
               let layoutManager = tv.layoutManager,
               let textContainer = tv.textContainer else { return }
 
+        if linesDirty { updateThicknessIfNeeded() }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: bounds).addClip()
         foldHitRects.removeAll()
         diagnosticHitRects.removeAll()
 
@@ -128,11 +173,12 @@ public final class LineNumberGutterView: NSView {
 
         let visibleRect = scrollView?.contentView.bounds ?? tv.visibleRect
         let textOrigin = tv.textContainerOrigin
-        let glyphRange = layoutManager.glyphRange(forBoundingRect: visibleRect, in: textContainer)
+        let textRect = visibleRect.offsetBy(dx: -textOrigin.x, dy: -textOrigin.y)
+        let glyphRange = layoutManager.glyphRange(forBoundingRect: textRect, in: textContainer)
         let charRange = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
 
         let nsString = tv.string as NSString
-        let fontSize = max(9.5, (tv.font?.pointSize ?? 14) - 2.5)
+        let fontSize = numberSize
         let normalAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .regular),
             .foregroundColor: theme.gutterText
@@ -152,34 +198,29 @@ public final class LineNumberGutterView: NSView {
             hiddenLineIntervals.contains { $0.contains(lineNum) }
         }
 
-        var lineNumber = 1
-        var scanIdx = 0
-        while scanIdx < charRange.location {
-            let lineRange = nsString.lineRange(for: NSRange(location: scanIdx, length: 0))
-            scanIdx = NSMaxRange(lineRange)
-            lineNumber += 1
-        }
-
         let selectedLoc = tv.selectedRange().location
-        let numRightEdge = bounds.width - 13
-
-        var index = charRange.location
-        while index <= NSMaxRange(charRange) && index < nsString.length {
+        let selectedRow = firstVisibleLine(at: selectedLoc)
+        let numRightEdge = bounds.width - 9
+        let first = firstVisibleLine(at: charRange.location)
+        for row in first..<lineStarts.count {
+            let index = lineStarts[row]
+            guard index < nsString.length, index <= NSMaxRange(charRange) else { break }
+            let lineNumber = row + 1
             let lineRange = nsString.lineRange(for: NSRange(location: index, length: 0))
-
             if !isLineHidden(lineNumber) {
                 let glyphIndex = layoutManager.glyphIndexForCharacter(at: lineRange.location)
                 if glyphIndex < layoutManager.numberOfGlyphs {
                     var lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
                     lineRect.origin.y += textOrigin.y - visibleRect.origin.y
 
-                    let isCurrent = selectedLoc >= lineRange.location && selectedLoc <= NSMaxRange(lineRange)
+                    guard lineRect.midY >= bounds.minY, lineRect.midY <= bounds.maxY else { continue }
+                    let isCurrent = selectedRow == row
 
                     // 1. Diagnostic dot on far left
                     if let diags = diagnosticsByLine[lineNumber], !diags.isEmpty {
                         let hasError = diags.contains { $0.severity == .error }
                         let dotColor = hasError ? theme.error : theme.warning
-                        let dotRect = NSRect(x: 3.5, y: lineRect.midY - 3, width: 6, height: 6)
+                        let dotRect = NSRect(x: 1.5, y: lineRect.midY - 2.5, width: 5, height: 5)
                         dotColor.setFill()
                         if hasError {
                             NSBezierPath(ovalIn: dotRect).fill()
@@ -191,7 +232,7 @@ public final class LineNumberGutterView: NSView {
                             tri.close()
                             tri.fill()
                         }
-                        diagnosticHitRects.append((lineNumber, NSRect(x: 0, y: lineRect.minY, width: 12, height: lineRect.height)))
+                        diagnosticHitRects.append((lineNumber, NSRect(x: 0, y: lineRect.minY, width: 8, height: lineRect.height)))
                     }
 
                     // 2. Crisp right-aligned line number
@@ -200,9 +241,11 @@ public final class LineNumberGutterView: NSView {
                     let size = label.size(withAttributes: attrs)
                     let drawPoint = NSPoint(
                         x: numRightEdge - size.width,
-                        y: lineRect.origin.y + (lineRect.height - size.height) / 2.0
+                        y: lineRect.origin.y + (lineRect.height - size.height) / 2.0 + 1
                     )
-                    label.draw(at: drawPoint, withAttributes: attrs)
+                    if drawPoint.y >= bounds.minY {
+                        label.draw(at: drawPoint, withAttributes: attrs)
+                    }
 
                     // 3. Compact fold chevron on right edge
                     if foldRegionsByStartLine[lineNumber] != nil {
@@ -214,23 +257,22 @@ public final class LineNumberGutterView: NSView {
                         ]
                         let cSize = chevron.size(withAttributes: chevAttrs)
                         let cPoint = NSPoint(
-                            x: bounds.width - 10,
+                            x: bounds.width - 8,
                             y: lineRect.origin.y + (lineRect.height - cSize.height) / 2.0
                         )
                         chevron.draw(at: cPoint, withAttributes: chevAttrs)
-                        foldHitRects.append((lineNumber, NSRect(x: bounds.width - 12, y: lineRect.minY, width: 12, height: lineRect.height)))
+                        foldHitRects.append((lineNumber, NSRect(x: bounds.width - 9, y: lineRect.minY, width: 9, height: lineRect.height)))
                     }
                 }
             }
 
-            index = NSMaxRange(lineRange)
-            lineNumber += 1
         }
 
-        if nsString.length == 0 || nsString.character(at: nsString.length - 1) == 10 {
+        if lineStarts.last == nsString.length {
+            let lineNumber = lineStarts.count
             let extraRect = layoutManager.extraLineFragmentRect
             if extraRect.height > 0 {
-                let y = extraRect.origin.y + textOrigin.y - visibleRect.origin.y
+                let y = extraRect.origin.y + textOrigin.y - visibleRect.origin.y + 1
                 let isCurrent = selectedLoc == nsString.length
                 let label = "\(lineNumber)" as NSString
                 let attrs = isCurrent ? activeAttrs : normalAttrs
