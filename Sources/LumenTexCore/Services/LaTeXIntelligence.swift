@@ -226,7 +226,7 @@ public final class LaTeXIntelligence {
         parseLabelFiles(ProjectScanner.findAllTexFiles(in: projectRoot), extraActiveSource: extraActiveSource)
     }
 
-    func parseLabelFiles(_ urls: [URL], extraActiveSource: String? = nil) -> [String] {
+    public func parseLabelFiles(_ urls: [URL], extraActiveSource: String? = nil) -> [String] {
         var labels = Set<String>()
         let regex = try? NSRegularExpression(pattern: #"\\label\{([^}]+)\}"#)
 
@@ -299,13 +299,16 @@ public final class LaTeXIntelligence {
         let lineRange = ns.lineRange(for: NSRange(location: loc, length: 0))
         let prefixOnLine = ns.substring(with: NSRange(location: lineRange.location, length: loc - lineRange.location))
 
+        guard prefixOnLine.contains("\\"), !TeXStructure.commented(ns, at: loc, start: lineRange.location) else { return nil }
+
         // 1. Inside \cite{...}, \citep{...}, \citet{...}, \autocite{...}, \parencite{...}
         if let m = lastMatch(#"\\(?:cite|citep|citet|autocite|parencite|textcite|citeauthor|citeyear)\*?(?:\[[^\]]*\])*\{([^}]*)$"#, in: prefixOnLine) {
             let inside = (prefixOnLine as NSString).substring(with: m.range(at: 1))
             let partialKey = inside.components(separatedBy: ",").last?.trimmingCharacters(in: .whitespaces) ?? ""
-            let replaceLen = (partialKey as NSString).length
+            let component = inside.components(separatedBy: ",").last ?? ""
+            let replaceLen = component.utf16.count - component.prefix(while: { $0.isWhitespace }).utf16.count
             let replaceRange = NSRange(location: loc - replaceLen, length: replaceLen)
-            let filtered = bibEntries.filter {
+            let filtered = bibEntries.lazy.filter {
                 partialKey.isEmpty ||
                 $0.key.localizedCaseInsensitiveContains(partialKey) ||
                 $0.title.localizedCaseInsensitiveContains(partialKey) ||
@@ -318,9 +321,12 @@ public final class LaTeXIntelligence {
 
         // 2. Inside \ref{...}, \eqref{...}, \autoref{...}, \cref{...}, \Cref{...}, \pageref{...}
         if let m = lastMatch(#"\\(?:ref|eqref|autoref|cref|Cref|pageref|nameref)\{([^}]*)$"#, in: prefixOnLine) {
-            let partial = (prefixOnLine as NSString).substring(with: m.range(at: 1))
-            let replaceRange = NSRange(location: loc - (partial as NSString).length, length: (partial as NSString).length)
-            let filtered = labels.filter {
+            let keys = (prefixOnLine as NSString).substring(with: m.range(at: 1))
+            let tail = keys.components(separatedBy:",").last ?? ""
+            let length = tail.utf16.count - tail.prefix(while: { $0.isWhitespace }).utf16.count
+            let partial = tail.trimmingCharacters(in:.whitespaces)
+            let replaceRange = NSRange(location:loc-length,length:length)
+            let filtered = labels.lazy.filter {
                 partial.isEmpty || $0.localizedCaseInsensitiveContains(partial)
             }.prefix(25).map {
                 CompletionItem(kind: .label, title: $0, insertText: $0, detail: "Label")
@@ -344,7 +350,7 @@ public final class LaTeXIntelligence {
         if let m = lastMatch(#"\\includegraphics(?:\[[^\]]*\])?\{([^}]*)$"#, in: prefixOnLine) {
             let partial = (prefixOnLine as NSString).substring(with: m.range(at: 1))
             let replaceRange = NSRange(location: loc - (partial as NSString).length, length: (partial as NSString).length)
-            let filtered = figurePaths.filter {
+            let filtered = figurePaths.lazy.filter {
                 partial.isEmpty || $0.localizedCaseInsensitiveContains(partial)
             }.prefix(25).map {
                 CompletionItem(kind: .file, title: $0, insertText: $0, detail: "Figure")
@@ -356,7 +362,7 @@ public final class LaTeXIntelligence {
         if let m = lastMatch(#"\\(?:input|include)\{([^}]*)$"#, in: prefixOnLine) {
             let partial = (prefixOnLine as NSString).substring(with: m.range(at: 1))
             let replaceRange = NSRange(location: loc - (partial as NSString).length, length: (partial as NSString).length)
-            let filtered = texPaths.filter {
+            let filtered = texPaths.lazy.filter {
                 partial.isEmpty || $0.localizedCaseInsensitiveContains(partial)
             }.prefix(25).map {
                 CompletionItem(kind: .file, title: $0, insertText: $0, detail: "LaTeX file")
@@ -382,7 +388,7 @@ public final class LaTeXIntelligence {
 
     public func findMatchingBracketOrEnvironment(in text: String, at cursorLocation: Int) -> BracketMatch? {
         let ns = text as NSString
-        guard ns.length > 0 else { return nil }
+        guard ns.length > 0, cursorLocation >= 0, cursorLocation <= ns.length else { return nil }
 
         // 1. Check if cursor is inside a \begin{env} or \end{env}
         if let envMatch = findMatchingEnvironment(in: text, at: cursorLocation) {
@@ -404,14 +410,14 @@ public final class LaTeXIntelligence {
             let ch = ns.character(at: pos)
             guard let (_, matchChar, forward) = pairs.first(where: { $0.0 == ch }) else { continue }
             // Skip escaped \{ \}
-            if pos > 0 && ns.character(at: pos - 1) == 92 { continue }
+            if TeXStructure.escaped(ns, at:pos) { continue }
 
             var depth = 0
             if forward {
                 var i = pos
                 while i < ns.length {
                     let c = ns.character(at: i)
-                    let escaped = (i > 0 && ns.character(at: i - 1) == 92)
+                    let escaped = (c == ch || c == matchChar) && TeXStructure.escaped(ns, at:i)
                     if !escaped {
                         if c == ch { depth += 1 }
                         else if c == matchChar {
@@ -430,7 +436,7 @@ public final class LaTeXIntelligence {
                 var i = pos
                 while i >= 0 {
                     let c = ns.character(at: i)
-                    let escaped = (i > 0 && ns.character(at: i - 1) == 92)
+                    let escaped = (c == ch || c == matchChar) && TeXStructure.escaped(ns, at:i)
                     if !escaped {
                         if c == ch { depth += 1 }
                         else if c == matchChar {
@@ -450,10 +456,21 @@ public final class LaTeXIntelligence {
         return nil
     }
 
+    private static let environmentToken = try! NSRegularExpression(pattern: #"\\(begin|end)\{([^}\r\n]+)\}"#)
+
     private func findMatchingEnvironment(in text: String, at cursorLocation: Int) -> BracketMatch? {
-        guard let regex = try? NSRegularExpression(pattern: #"\\(begin|end)\{([^}]+)\}"#) else { return nil }
         let ns = text as NSString
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        let line = ns.lineRange(for:NSRange(location:cursorLocation,length:0))
+        guard ns.range(of:"\\",options:.literal,range:line).location != NSNotFound else { return nil }
+        let regex = Self.environmentToken
+        guard regex.matches(in:text,range:line).contains(where:{
+            cursorLocation >= $0.range.location && cursorLocation <= NSMaxRange($0.range)
+        }) else { return nil }
+        let matches = regex.matches(in:text,range:NSRange(location:0,length:ns.length)).filter { match in
+            let pos = match.range.location
+            let start = ns.lineRange(for:NSRange(location:pos,length:0)).location
+            return !TeXStructure.escaped(ns,at:pos) && !TeXStructure.commented(ns,at:pos,start:start)
+        }
         guard let activeIdx = matches.firstIndex(where: {
             cursorLocation >= $0.range.location && cursorLocation <= NSMaxRange($0.range)
         }) else { return nil }
@@ -499,116 +516,7 @@ public final class LaTeXIntelligence {
     // MARK: Code Folding Detection (\begin...\end and \section/\subsection)
 
     public func detectFoldRegions(in text: String) -> [FoldRegion] {
-        let ns = text as NSString
-        guard ns.length > 0 else { return [] }
-
-        // Build 1-based line ranges
-        var lineRanges: [NSRange] = []
-        var pos = 0
-        while pos < ns.length {
-            let r = ns.lineRange(for: NSRange(location: pos, length: 0))
-            lineRanges.append(r)
-            if NSMaxRange(r) <= pos { break }
-            pos = NSMaxRange(r)
-        }
-        guard lineRanges.count >= 2 else { return [] }
-
-        var regions: [FoldRegion] = []
-        var usedStartLines = Set<Int>()
-
-        // 1. \begin{env} ... \end{env} blocks (skip \begin{document} so user doesn't accidentally hide the whole paper)
-        let beginRegex = try? NSRegularExpression(pattern: #"\\begin\{([^}]+)\}"#)
-        let endRegex = try? NSRegularExpression(pattern: #"\\end\{([^}]+)\}"#)
-        var envStack: [(name: String, startLine: Int)] = []
-
-        for (idx, lr) in lineRanges.enumerated() {
-            let lineNum = idx + 1
-            let raw = ns.substring(with: lr)
-            let code = stripComment(raw)
-            let codeNS = code as NSString
-            let codeRange = NSRange(location: 0, length: codeNS.length)
-
-            let begins = beginRegex?.matches(in: code, range: codeRange) ?? []
-            let ends = endRegex?.matches(in: code, range: codeRange) ?? []
-
-            for b in begins {
-                let name = codeNS.substring(with: b.range(at: 1))
-                envStack.append((name, lineNum))
-            }
-            for e in ends {
-                let name = codeNS.substring(with: e.range(at: 1))
-                if let matchIdx = envStack.lastIndex(where: { $0.name == name }) {
-                    let open = envStack.remove(at: matchIdx)
-                    if name != "document" && lineNum > open.startLine && !usedStartLines.contains(open.startLine) {
-                        if let hidden = hiddenRange(startLine: open.startLine, endLine: lineNum, lineRanges: lineRanges, totalLength: ns.length) {
-                            regions.append(FoldRegion(startLine: open.startLine, endLine: lineNum, hiddenCharRange: hidden, label: name))
-                            usedStartLines.insert(open.startLine)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Sectioning blocks (\part, \chapter, \section, \subsection, \subsubsection)
-        let secRegex = try? NSRegularExpression(pattern: #"\\(part|chapter|section|subsection|subsubsection)\*?(?:\[[^\]]*\])?\{([^}]+)\}"#)
-        let secLevels: [String: Int] = ["part": 0, "chapter": 1, "section": 2, "subsection": 3, "subsubsection": 4]
-        var secHeaders: [(line: Int, level: Int, title: String)] = []
-        var endDocLine = lineRanges.count
-
-        for (idx, lr) in lineRanges.enumerated() {
-            let lineNum = idx + 1
-            let code = stripComment(ns.substring(with: lr))
-            if code.contains("\\end{document}") {
-                endDocLine = max(1, lineNum - 1)
-            }
-            let codeNS = code as NSString
-            if let m = secRegex?.firstMatch(in: code, range: NSRange(location: 0, length: codeNS.length)) {
-                let cmd = codeNS.substring(with: m.range(at: 1))
-                let title = codeNS.substring(with: m.range(at: 2))
-                secHeaders.append((lineNum, secLevels[cmd] ?? 2, title))
-            }
-        }
-
-        for (i, hdr) in secHeaders.enumerated() {
-            guard !usedStartLines.contains(hdr.line) else { continue }
-            var endLine = endDocLine
-            for j in (i + 1)..<secHeaders.count {
-                if secHeaders[j].level <= hdr.level {
-                    endLine = secHeaders[j].line - 1
-                    break
-                }
-            }
-            // Trim trailing blank lines from section fold
-            while endLine > hdr.line {
-                let txt = ns.substring(with: lineRanges[endLine - 1]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if txt.isEmpty { endLine -= 1 } else { break }
-            }
-            if endLine > hdr.line,
-               let hidden = hiddenRange(startLine: hdr.line, endLine: endLine, lineRanges: lineRanges, totalLength: ns.length) {
-                regions.append(FoldRegion(startLine: hdr.line, endLine: endLine, hiddenCharRange: hidden, label: hdr.title))
-                usedStartLines.insert(hdr.line)
-            }
-        }
-
-        return regions.sorted { $0.startLine < $1.startLine }
-    }
-
-    private func hiddenRange(startLine: Int, endLine: Int, lineRanges: [NSRange], totalLength: Int) -> NSRange? {
-        guard startLine >= 1, endLine <= lineRanges.count, endLine > startLine else { return nil }
-        let startLR = lineRanges[startLine - 1]
-        let endLR = lineRanges[endLine - 1]
-        // Hide starting from the newline at the end of startLine (so startLine remains visible!) through end of endLine (excluding endLine's trailing newline if present? Actually include startLine's \n through the char before endLine's \n so next line starts cleanly on a new line!)
-        let startPos = max(startLR.location, NSMaxRange(startLR) - 1)
-        let endPos: Int
-        if endLR.length > 0 && NSMaxRange(endLR) <= totalLength {
-            // Leave trailing newline of endLine so the line after endLine stays on its own line
-            endPos = NSMaxRange(endLR) - 1
-        } else {
-            endPos = NSMaxRange(endLR)
-        }
-        let length = max(0, endPos - startPos)
-        guard length > 0, startPos + length <= totalLength else { return nil }
-        return NSRange(location: startPos, length: length)
+        TeXStructure(text).folds
     }
 
     // MARK: Math Span Detection (for Live Equation Hover Preview)
@@ -675,8 +583,17 @@ public final class LaTeXIntelligence {
         return (text as NSString).substring(with: m.range(at: 1))
     }
 
+    private static let completionRegexes = NSCache<NSString, NSRegularExpression>()
+
     private func lastMatch(_ pattern: String, in text: String) -> NSTextCheckingResult? {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let regex: NSRegularExpression
+        if let cached = Self.completionRegexes.object(forKey:pattern as NSString) {
+            regex = cached
+        } else {
+            guard let compiled = try? NSRegularExpression(pattern:pattern) else { return nil }
+            Self.completionRegexes.setObject(compiled,forKey:pattern as NSString)
+            regex = compiled
+        }
         return regex.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).last
     }
 

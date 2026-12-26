@@ -2,6 +2,12 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Editing long manuscripts
+
+Version 2.2 maintains a shared line index for cursor positions, line numbers and diagnostics. The outline and fold parser understands nested braces in headings, Windows line endings and common literal environments. Command completion supports more than one key inside a reference. Closing a background source or figure tab preserves the active tab.
+
+Word count follows local TeX inputs, includes and subfiles, counts each file once, and skips commented inputs and material after the document terminator. Counts use text patterns, so custom macros may require manual review. [Benchmark details](performance.md)
+
 ## Ask Codex
 
 Select LaTeX source and press **⌘K**, right-click **Ask Codex**, or use the **Manuscript** menu. With no selection, the panel starts at the current paragraph. Use the scope picker for a section, the current file, or the whole paper. Click the eye to inspect the source before pressing **⌘Return**. The refresh button captures a new selection.
@@ -17,7 +23,7 @@ Install the official Codex CLI and sign in on this Mac. The app uses the local [
 
 ### Propose and review
 
-Sending uses your Codex account and its usage allowance. Requests include the instruction, relative source names and selected text, including current edits. Existing Codex context still applies. Whole paper requires confirmation and follows literal project-local TeX inputs, includes and subfiles from the main file. It excludes figures and bibliographies. The source limit is 150 UTF-8 TeX files and 240,000 UTF-16 units per request. The model context limit can be lower.
+Sending uses your Codex account and its usage allowance. Requests include the instruction, relative source names and selected text, including current edits. Existing Codex context still applies. Whole paper requires confirmation and follows literal project-local TeX inputs, includes and subfiles from the main file. It stops at a recognized document terminator in each file. Use the eye button to check the exact text, including comments, before sending. It excludes figures and bibliographies. The source limit is 150 UTF-8 TeX files and 240,000 UTF-16 units per request. The model context limit can be lower.
 
 The panel expands as Codex replies. Inspect the original and proposed wording, step through suggestions or follow up in the same conversation. **Preview PDF** compiles a temporary project copy with pending edits. It leaves the published PDF alone. Use trusted projects and inspect suggested commands before compiling. Projects depending on symlinks, shell escape or custom latexmk configuration may need a normal build.
 
@@ -58,6 +64,10 @@ Turn on **Auto-compile on save and external changes** in Settings. Automatic bui
 - Save, quit and project switching check for unsaved edits and write failures. If a file changed on disk, save a separate copy or reload it.
 - Only successful builds publish a PDF. Use **Build → Preview Failed Build PDF** to inspect partial output in a separate tab.
 - Clean & Recompile resets the staging directory only. Explicit residual cleanup asks for confirmation and preserves bibliography output, index styles and backups.
+
+### Biber on macOS
+
+If the installed universal Biber launcher reports a specific lipo extraction failure, LumenTex asks the system tools to extract and verify its native architecture in a private temporary directory. It retries once and removes the copy after use. The installed TeX distribution is left intact.
 
 ## Editor and build features
 

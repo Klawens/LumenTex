@@ -97,17 +97,20 @@ public struct CodexDraft {
             let disk = try Data(contentsOf: url)
             guard let saved = String(data: disk, encoding: .utf8) else { throw ManuscriptError("Save \(path) as UTF-8 first.") }
             let text = sources[url] ?? saved
-            let range = try Self.span(scope, text:text, selection:scope == .paper ? NSRange(location:0,length:0) : selection)
+            var range = try Self.span(scope, text:text, selection:scope == .paper ? NSRange(location:0,length:0) : selection)
+            let code = scope == .paper ? ManuscriptInspector.masked(text) : ""
+            if scope == .paper {
+                let end = (code as NSString).range(of: #"\\(?:end\{document\}|endinput\b)"#, options:.regularExpression)
+                if end.location != NSNotFound { range.length = NSMaxRange(end) }
+            }
             total += range.length
             guard total <= 240_000, loaded.count < 150 else {
                 throw ManuscriptError("This scope is too large. Choose a section or a smaller selection.")
             }
             loaded.append(CodexDocument(url:url,path:path,text:text,range:range,diskHash:ManuscriptHistory.digest(disk)))
             if scope != .paper { return }
-            let code = ManuscriptInspector.masked(text)
-            let end = (code as NSString).range(of: #"\\(?:end\{document\}|endinput\b)"#, options:.regularExpression)
-            let search = end.location == NSNotFound ? range : NSRange(location:0,length:end.location)
-            for m in Self.inputs.matches(in:code,range:search) {
+            for m in Self.inputs.matches(in:code,range:range) {
+                if TeXStructure.escaped(code as NSString,at:m.range.location) { continue }
                 var name = (code as NSString).substring(with:m.range(at:1)).trimmingCharacters(in:.whitespacesAndNewlines)
                 guard !name.contains("\\"), !name.hasPrefix("/") else { throw ManuscriptError("Cannot safely follow input \(name). Choose a smaller scope.") }
                 if (name as NSString).pathExtension.isEmpty { name += ".tex" }
@@ -124,7 +127,7 @@ public struct CodexDraft {
         documents = loaded
     }
 
-    private init(root:URL, main:URL?, scope:CodexScope, documents:[CodexDocument]) {
+    fileprivate init(root:URL, main:URL?, scope:CodexScope, documents:[CodexDocument]) {
         self.root = root
         self.main = main
         self.scope = scope
@@ -184,7 +187,7 @@ public struct ProposedEdit: Identifiable {
 }
 
 public struct Proposal {
-    public let draft: CodexDraft
+    public private(set) var draft: CodexDraft
     public let edits: [ProposedEdit]
     public private(set) var accepted = Set<Int>()
     public private(set) var rejected = Set<Int>()
@@ -192,6 +195,7 @@ public struct Proposal {
     public init(draft: CodexDraft, changes: [CodexReply.Edit]) throws {
         self.draft = draft
         var result = [ProposedEdit]()
+        var lineMaps = [Int:SourceLineIndex]()
         for (i, item) in changes.enumerated() {
             guard draft.documents.indices.contains(item.file), !item.before.isEmpty, !item.after.contains("\0") else {
                 throw ManuscriptError("Invalid file or edit. Nothing has been applied.")
@@ -205,10 +209,30 @@ public struct Proposal {
                   !result.contains(where: { $0.file == item.file && NSIntersectionRange($0.range, range).length > 0 }) else {
                 throw ManuscriptError("Ambiguous, missing or overlapping edit in \(doc.path). Ask Codex to include unique surrounding text.")
             }
-            let line = ns.substring(to:range.location).reduce(1) { $1.isNewline ? $0 + 1 : $0 }
+            if lineMaps[item.file] == nil { lineMaps[item.file] = SourceLineIndex(doc.text) }
+            let line = lineMaps[item.file]!.row(at:range.location) + 1
             result.append(ProposedEdit(id:i,file:item.file,path:doc.path,line:line,range:range,before:item.before,after:item.after))
         }
         edits = result.sorted { ($0.file,$0.range.location) < ($1.file,$1.range.location) }
+    }
+
+    /// A user may save the first accepted change before deciding on the next.
+    /// Advance only a disk baseline that exactly equals the expected accepted text.
+    public mutating func acknowledgeSaves() throws {
+        guard !accepted.isEmpty else { return }
+        var docs = draft.documents
+        for file in Set(edits.filter { accepted.contains($0.id) }.map(\.file)) {
+            let doc = docs[file]
+            _ = try CodexDraft.relative(doc.url, root:draft.root)
+            let bytes = try Data(contentsOf:doc.url)
+            let hash = ManuscriptHistory.digest(bytes)
+            if hash == doc.diskHash { continue }
+            guard bytes.elementsEqual(text(file:file).utf8) else {
+                throw ManuscriptError("The source changed during review. Refresh the selection.")
+            }
+            docs[file] = CodexDocument(url:doc.url,path:doc.path,text:doc.text,range:doc.range,diskHash:hash)
+        }
+        draft = CodexDraft(root:draft.root,main:draft.main,scope:draft.scope,documents:docs)
     }
 
     public mutating func reject(_ ids: Set<Int>) { rejected.formUnion(ids.intersection(remaining.map(\.id))) }
@@ -221,6 +245,7 @@ public struct Proposal {
     }
 
     public func text(file: Int, including ids: Set<Int> = []) -> String {
+        if accepted.isEmpty && ids.isEmpty { return draft.documents[file].text }
         let s = NSMutableString(string:draft.documents[file].text)
         for item in edits.reversed() where item.file == file && (accepted.contains(item.id) || (ids.contains(item.id) && !rejected.contains(item.id))) {
             s.replaceCharacters(in:item.range,with:item.after)

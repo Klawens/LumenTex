@@ -369,6 +369,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         do {
             if accept {
                 guard owner.allowsProposal else { throw ManuscriptError("Finish compiling and resolve open dialogs first.") }
+                try next.acknowledgeSaves()
                 try owner.editorVC.applyCodex(next,ids:ids)
                 next.accept(ids)
             } else { next.reject(ids) }

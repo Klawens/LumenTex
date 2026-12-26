@@ -28,6 +28,8 @@ public final class MainWindowController: NSWindowController,
     private var codex: CodexSession?
     var allowsProposal: Bool { !isCompiling && window?.attachedSheet == nil }
     private var lastBuildResult: BuildResult?
+    private let syncQueue = DispatchQueue(label:"com.lumentex.synctex",qos:.userInitiated)
+    private var syncGeneration = 0
 
     // Toolbar controls (unified Apple + Nature editorial glass capsules)
     private let sidebarButton = EditorialIconCapsule(symbolName: "sidebar.left", tooltip: "Toggle Project Sidebar (⇧⌘L)")
@@ -59,6 +61,13 @@ public final class MainWindowController: NSWindowController,
     private var rebuildPending = false
     private var localSaves: [URL: FileFingerprint] = [:]
     private var cachedFileWords = 0
+    private let wordFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter
+    }()
+    private var selectionCountWork: DispatchWorkItem?
+    private var selectionRevision = 0
     private var externalSyncTimer: Timer?
     private var cachedWholePaperWords: Int = 0
 
@@ -401,6 +410,9 @@ public final class MainWindowController: NSWindowController,
 
     @objc private func updateCursorStatus() {
         guard let tab = editorVC.activeTab else {
+            selectionRevision += 1
+            selectionCountWork?.cancel()
+            statusWordCountLabel.stringValue = ""
             statusCursorLabel.stringValue = ""
             return
         }
@@ -440,6 +452,7 @@ public final class MainWindowController: NSWindowController,
         let mainURL = mainTexURL
         let activeText = editorVC.activeTab?.content ?? ""
         let isLatex = editorVC.activeTab?.kind == .latex
+        let countFile = editorVC.activeTab?.url != mainURL
         let generation = wordGeneration
         indexQueue.async { [weak self] in
             let wholePaper: Int
@@ -448,7 +461,7 @@ public final class MainWindowController: NSWindowController,
             } else {
                 wholePaper = LaTeXWordCounter.countWords(in: activeText, stripPreamble: isLatex)
             }
-            let fileWords = LaTeXWordCounter.countWords(in: activeText, stripPreamble: false)
+            let fileWords = mainURL != nil && isLatex && countFile ? LaTeXWordCounter.countWords(in: activeText, stripPreamble: false) : wholePaper
             DispatchQueue.main.async {
                 guard self?.wordGeneration == generation else { return }
                 self?.cachedFileWords = fileWords
@@ -463,14 +476,23 @@ public final class MainWindowController: NSWindowController,
             statusWordCountLabel.stringValue = ""
             return
         }
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
+        let formatter = wordFormatter
         let paperStr = formatter.string(from: NSNumber(value: cachedWholePaperWords)) ?? "\(cachedWholePaperWords)"
 
-        if let sel = editorVC.selectedText(), !sel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let selWords = LaTeXWordCounter.countWords(in: sel, stripPreamble: false)
-            let selStr = formatter.string(from: NSNumber(value: selWords)) ?? "\(selWords)"
-            statusWordCountLabel.stringValue = "Selection: \(selStr) words  |  Paper: \(paperStr) words"
+        selectionCountWork?.cancel()
+        selectionRevision += 1
+        let revision = selectionRevision
+        if let sel = editorVC.selectedText() {
+            let work = DispatchWorkItem { [weak self] in
+                let words = LaTeXWordCounter.countWords(in:sel)
+                DispatchQueue.main.async {
+                    guard let self, self.selectionRevision == revision else { return }
+                    let formatted = self.wordFormatter.string(from:NSNumber(value:words)) ?? "\(words)"
+                    self.statusWordCountLabel.stringValue = "Selection: \(formatted) words  |  Paper: \(paperStr) words"
+                }
+            }
+            selectionCountWork = work
+            indexQueue.asyncAfter(deadline:.now() + 0.09,execute:work)
         } else {
             if let main = mainTexURL, main.standardizedFileURL != tab.url.standardizedFileURL, tab.kind == .latex {
                 let fileWords = cachedFileWords
@@ -620,6 +642,8 @@ public final class MainWindowController: NSWindowController,
         finishManuscriptHistory()
         manuscript = ManuscriptSession(root: stdFolder, owner: self)
         projectRootURL = stdFolder
+        syncGeneration += 1
+        editorVC.clearBuildDiagnostics()
         localSaves.removeAll()
         rebuildPending = false
         events = ProjectEvents(root: stdFolder) { [weak self] urls, dropped in
@@ -667,7 +691,7 @@ public final class MainWindowController: NSWindowController,
         }
 
         // Detect main .tex and scan tree
-        mainTexURL = MarkerPreferences(root: stdFolder).selected(.main, main: nil) ?? ProjectScanner.detectMainTexFile(in: stdFolder)
+        mainTexURL = MarkerPreferences(root: stdFolder).selected(.main, main: nil)
         if let initFile = initialFile, initFile.pathExtension.lowercased() == "tex" {
             if let text = try? String(contentsOf: initFile, encoding: .utf8),
                text.contains("\\documentclass") {
@@ -706,7 +730,7 @@ public final class MainWindowController: NSWindowController,
         )
         allTexFiles = ProjectScanner.findAllTexFiles(in: root)
         if mainTexURL == nil || !FileManager.default.fileExists(atPath: mainTexURL!.path) {
-            mainTexURL = ProjectScanner.detectMainTexFile(in: root)
+            mainTexURL = ProjectScanner.detectMainTexFile(in: root, candidates: allTexFiles)
         }
         sidebarVC.updateProject(rootURL: root, nodes: nodes, mainTexURL: mainTexURL)
         rebuildMainTexPopup()
@@ -797,6 +821,7 @@ public final class MainWindowController: NSWindowController,
         }
 
         for url in edited { localSaves[url] = FileFingerprint.capture(at: url) }
+        syncGeneration += 1
         stopRequested = false
         automaticBuild = automatic
         isCompiling = true
@@ -937,18 +962,22 @@ public final class MainWindowController: NSWindowController,
             stagingPDF = stagingRoot.appendingPathComponent(relPDF)
         }
 
-        if let pdfLoc = SyncTeXService.shared.forwardSearch(
-            realTexURL: url,
-            line: line,
-            stagingPDFURL: stagingPDF,
-            stagingRoot: stagingRoot,
-            projectRoot: projectRoot,
-            customTeXBinPath: AppSettings.shared.customTeXBinPath
-        ) {
-            previewVC.highlightSyncTeXLocation(pdfLoc)
-            statusBuildLabel.stringValue = "SyncTeX → Page \(pdfLoc.page)"
-        } else {
-            statusBuildLabel.stringValue = "SyncTeX unavailable (compile first)"
+        let path = AppSettings.shared.customTeXBinPath
+        syncGeneration += 1
+        let generation = syncGeneration
+        syncQueue.async { [weak self] in
+            let hit = SyncTeXService.shared.forwardSearch(realTexURL:url,line:line,stagingPDFURL:stagingPDF,
+                stagingRoot:stagingRoot,projectRoot:projectRoot,customTeXBinPath:path)
+            DispatchQueue.main.async {
+                guard let self, self.syncGeneration == generation, self.projectRootURL == projectRoot,
+                      self.mainTexURL == mainTexURL, self.editorVC.activeTab?.url == url else { return }
+                if let hit {
+                    self.previewVC.highlightSyncTeXLocation(hit)
+                    self.statusBuildLabel.stringValue = "SyncTeX → Page \(hit.page)"
+                } else {
+                    self.statusBuildLabel.stringValue = "SyncTeX unavailable (compile first)"
+                }
+            }
         }
     }
 
@@ -1076,6 +1105,17 @@ public final class MainWindowController: NSWindowController,
 
     public func sidebar(_ sidebar: SidebarViewController, didSetMainTex url: URL) {
         guard !isCompiling else { sidebarVC.updateMainTex(mainTexURL); return }
+        if url.standardizedFileURL != mainTexURL {
+            syncGeneration += 1
+            lastBuildResult = nil
+            let pdf = url.deletingPathExtension().appendingPathExtension("pdf")
+            if FileManager.default.fileExists(atPath:pdf.path) {
+                previewVC.loadCompiledPDF(at:pdf,switchToTab:false)
+            } else {
+                previewVC.clearCompiledPDF(keepingFigures:true)
+            }
+            editorVC.clearBuildDiagnostics()
+        }
         if let root = projectRootURL {
             MarkerPreferences(root: root).set(.main, main: nil, to: url)
         }
@@ -1216,21 +1256,22 @@ public final class MainWindowController: NSWindowController,
             stagingPDF = stagingRoot.appendingPathComponent(relPDF)
         }
 
-        if let srcLoc = SyncTeXService.shared.inverseSearch(
-            page: page,
-            xTopLeft: xTopLeft,
-            yTopLeft: yTopLeft,
-            stagingPDFURL: stagingPDF,
-            stagingRoot: stagingRoot,
-            projectRoot: root,
-            customTeXBinPath: AppSettings.shared.customTeXBinPath
-        ) {
-            if FileManager.default.fileExists(atPath: srcLoc.fileURL.path) {
-                editorVC.openFile(srcLoc.fileURL, line: srcLoc.line)
-                statusBuildLabel.stringValue = "SyncTeX → \(srcLoc.fileURL.lastPathComponent):\(srcLoc.line)"
+        let path = AppSettings.shared.customTeXBinPath
+        syncGeneration += 1
+        let generation = syncGeneration
+        syncQueue.async { [weak self] in
+            let hit = SyncTeXService.shared.inverseSearch(page:page,xTopLeft:xTopLeft,yTopLeft:yTopLeft,
+                stagingPDFURL:stagingPDF,stagingRoot:stagingRoot,projectRoot:root,customTeXBinPath:path)
+            DispatchQueue.main.async {
+                guard let self, self.syncGeneration == generation, self.projectRootURL == root,
+                      self.mainTexURL == main, self.previewVC.activeTabIndex == 0 else { return }
+                if let hit, FileManager.default.fileExists(atPath:hit.fileURL.path) {
+                    self.editorVC.openFile(hit.fileURL,line:hit.line)
+                    self.statusBuildLabel.stringValue = "SyncTeX → \(hit.fileURL.lastPathComponent):\(hit.line)"
+                } else {
+                    self.statusBuildLabel.stringValue = "SyncTeX inverse search unavailable (compile first)"
+                }
             }
-        } else {
-            statusBuildLabel.stringValue = "SyncTeX inverse search unavailable (compile first)"
         }
     }
 
@@ -1273,6 +1314,7 @@ extension MainWindowController {
     }
 
     func finishManuscriptHistory() {
+        syncGeneration += 1
         codex?.shutdown()
         codex = nil
         manuscript?.close()

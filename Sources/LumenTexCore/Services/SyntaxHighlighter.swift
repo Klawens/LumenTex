@@ -133,7 +133,7 @@ public final class SyntaxHighlighter {
             } else if rule.isItalic {
                 attrs[.font] = italicFont
             }
-            let ranges = matches?[index] ?? rule.regex.matches(in: text, range: fullRange).map(\.range)
+            let ranges = (matches?.count == activeRules.count ? matches?[index] : nil) ?? rule.regex.matches(in: text, range: fullRange).map(\.range)
             for range in ranges where range.length > 0 {
                 results.append((range, attrs))
             }
@@ -152,6 +152,30 @@ public final class SyntaxHighlighter {
         return highlightAttributes(in: text, kind: kind, font: font, theme: theme)
     }
 
+    /// Reject the fast path if any rule might span a physical line.
+    /// This is deliberately conservative for unbalanced or escaped delimiters.
+    private static func maySpanLines(_ units: [UInt16]) -> Bool {
+        var brace = false, bracket = false
+        var previous: UInt16 = 0
+        for u in units {
+            switch u {
+            case 123: brace = true
+            case 125: brace = false
+            case 91:
+                if previous == 92 { return true }
+                bracket = true
+            case 93: bracket = false
+            case 40 where previous == 92, 36 where previous == 36: return true
+            case 10:
+                if brace || bracket { return true }
+            case 13, 0x85, 0x2028, 0x2029: return true
+            default: break
+            }
+            previous = u
+        }
+        return false
+    }
+
     /// Compute line boundaries off the main thread. A change to delimiters or
     /// a spanning expression invalidates the full syntax context.
     public static func affectedRange(previous: String, current: String) -> NSRange {
@@ -164,6 +188,7 @@ public final class SyntaxHighlighter {
         let ns = current as NSString
         let range = ns.lineRange(for: NSRange(location: start, length: endB - start))
         let old = (previous as NSString).lineRange(for: NSRange(location: start, length: endA - start))
+        if !maySpanLines(a) && !maySpanLines(b) { return range }
         // A multiline command can extend both before and after the edited line.
         for (text, window) in [(previous, old), (current, range)] {
             let all = NSRange(location: 0, length: (text as NSString).length)

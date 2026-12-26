@@ -33,13 +33,13 @@ public final class TeXEnvironment {
             proc.arguments = ["-lc", "printf %s \"$PATH\""]
             let pipe = Pipe()
             proc.standardOutput = pipe
-            proc.standardError = Pipe()
+            proc.standardError = FileHandle.nullDevice
             proc.standardInput = FileHandle.nullDevice
             do {
                 try proc.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 proc.waitUntilExit()
                 if proc.terminationStatus == 0 {
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
                     if let str = String(data: data, encoding: .utf8), !str.isEmpty {
                         discovered.append(contentsOf: str.split(separator: ":").map(String.init))
                         break

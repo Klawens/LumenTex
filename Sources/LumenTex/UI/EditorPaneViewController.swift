@@ -3,14 +3,21 @@ import LumenTexCore
 
 public final class EditorDocumentTab {
     public var url: URL
-    public var content: String
-    public var savedContent: String
+    public var content: String { didSet { updateDirty() } }
+    public var savedContent: String { didSet { updateDirty() } }
     public var lastDiskFingerprint: FileFingerprint?
     public var lastPromptedFingerprint: FileFingerprint?
     public var selectedRange: NSRange = NSRange(location: 0, length: 0)
     public var scrollOrigin: NSPoint = .zero
     public var kind: FileKind { FileKind.detect(for: url) }
-    public var isDirty: Bool { content != savedContent }
+    public private(set) var isDirty = false
+
+    // A single literal comparison preserves differences in Unicode normalization.
+    private func updateDirty() {
+        let current = content as NSString
+        isDirty = current.length != (savedContent as NSString).length ||
+            current.compare(savedContent, options:.literal) != .orderedSame
+    }
 
     public init(url: URL, content: String) {
         self.url = url.standardizedFileURL
@@ -253,6 +260,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         editorScrollView.documentView = textView
 
         gutterView = LineNumberGutterView(textView: textView, scrollView: editorScrollView)
+        textView.lineGutter = gutterView
         gutterView.onToggleFold = { [weak self] startLine in
             self?.textView.toggleFold(atStartLine: startLine)
         }
@@ -619,9 +627,16 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             let template = url.pathExtension.lowercased() == "tex"
                 ? "\\documentclass{article}\n\\usepackage[utf8]{inputenc}\n\\title{Untitled}\n\\begin{document}\n\\maketitle\n\n\\section{Introduction}\n\n\\end{document}\n"
                 : ""
-            try? template.write(to: url, atomically: true, encoding: .utf8)
-            self?.openFile(url)
-            self?.delegate?.editorPane(self!, didSaveDocument: url)
+            guard let self else { return }
+            if self.openTabs.contains(where: { $0.url == url.standardizedFileURL }) {
+                self.openFile(url)
+                return
+            }
+            do {
+                try template.write(to:url,atomically:true,encoding:.utf8)
+                self.openFile(url)
+                self.delegate?.editorPane(self,didSaveDocument:url)
+            } catch { NSAlert(error:error).runModal() }
         }
     }
 
@@ -634,9 +649,11 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     public func selectTab(at index: Int) {
         guard openTabs.indices.contains(index) else { return }
-        if activeTabIndex != index {
-            saveCurrentTabViewState()
+        if activeTabIndex == index {
+            view.window?.makeFirstResponder(textView)
+            return
         }
+        saveCurrentTabViewState()
         activeTabIndex = index
         let tab = openTabs[index]
 
@@ -687,6 +704,11 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         }
 
         openTabs.remove(at: index)
+        if let active = activeTabIndex, active != index {
+            activeTabIndex = active > index ? active - 1 : active
+            rebuildTabBar()
+            return
+        }
         if openTabs.isEmpty {
             activeTabIndex = nil
             isProgrammaticTextChange = true
@@ -995,6 +1017,8 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             rebuildTabBar()
         }
         spellGeneration += 1
+        searchMatches.removeAll(keepingCapacity:true)
+        currentMatchIndex = nil
         scheduleSyntaxHighlighting()
         scheduleAnalysisAndDecorations()
         gutterView.invalidate()
@@ -1189,6 +1213,12 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         }
     }
 
+    func clearBuildDiagnostics() {
+        resetBuildLogForNewBuild(automatic:true)
+        logSummaryLabel.stringValue = "Ready"
+        refreshFoldRegionsAndDecorations()
+    }
+
     public func resetBuildLogForNewBuild(automatic: Bool = false) {
         // Dismiss only output that the app revealed. Respect a manually opened log.
         if automatic && openedForFailure { setLogDrawerVisible(false) }
@@ -1291,21 +1321,27 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             return
         }
         let caret = textView.selectedRange().location
-        // Merge live labels from current unsaved buffer
-        var allLabels = Set(projectLabels)
-        let regex = try? NSRegularExpression(pattern: #"\\label\{([^}]+)\}"#)
-        let ns = textView.string as NSString
-        regex?.enumerateMatches(in: textView.string, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
-            if let m = m {
-                allLabels.insert(ns.substring(with: m.range(at: 1)))
-            }
+        // Scan live labels only in a reference argument, never for ordinary prose.
+        let source = textView.string
+        let ns = source as NSString
+        guard caret <= ns.length else { autocompletePopup.dismiss(); return }
+        let line = ns.lineRange(for:NSRange(location:caret,length:0))
+        let prefix = NSRange(location:line.location,length:caret-line.location)
+        guard ns.range(of:"\\",options:.literal,range:prefix).location != NSNotFound else {
+            autocompletePopup.dismiss()
+            return
+        }
+        var allLabels = projectLabels
+        if ns.range(of:"ref{",options:.literal,range:prefix).location != NSNotFound {
+            let live = LaTeXIntelligence.shared.parseLabelFiles([],extraActiveSource:source)
+            allLabels = Set(projectLabels).union(live).sorted()
         }
 
         guard let result = LaTeXIntelligence.shared.completions(
             in: textView.string,
             at: caret,
             bibEntries: bibEntries,
-            labels: Array(allLabels).sorted(),
+            labels: allLabels,
             figurePaths: figurePaths,
             texPaths: texPaths
         ) else {
@@ -1420,7 +1456,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             spellQueue.async { [weak self] in
                 let misspelled = LaTeXSpellChecker.shared.findMisspelledRanges(in: source, documentTag: spellTag)
                 DispatchQueue.main.async {
-                    guard let self = self, self.spellGeneration == gen, let lm = self.textView.layoutManager else { return }
+                    guard let self = self, self.spellGeneration == gen, self.activeTab === tab, let lm = self.textView.layoutManager else { return }
                     let currentLen = (self.textView.string as NSString).length
                     guard currentLen == ns.length else { return }
                     self.textView.misspelledRanges = misspelled
@@ -1442,15 +1478,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     private func rangeOfLine(_ targetLine: Int, in ns: NSString) -> NSRange? {
         guard targetLine >= 1, ns.length > 0 else { return nil }
-        var cur = 1
-        var pos = 0
-        while cur < targetLine && pos < ns.length {
-            let r = ns.lineRange(for: NSRange(location: pos, length: 0))
-            pos = NSMaxRange(r)
-            cur += 1
-        }
-        guard cur == targetLine, pos < ns.length else { return nil }
-        var r = ns.lineRange(for: NSRange(location: pos, length: 0))
+        guard var r = gutterView.lines.range(row:targetLine - 1), NSMaxRange(r) <= ns.length else { return nil }
         // Trim trailing newline from underline
         while r.length > 0 {
             let last = ns.character(at: NSMaxRange(r) - 1)

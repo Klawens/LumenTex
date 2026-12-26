@@ -10,6 +10,16 @@ public struct ProjectMarkers: Equatable {
         #"\\(bibliography|addbibresource|addglobalbib|addsectionbib|input|include|subfile|includegraphics|graphicspath)\*?\s*(?:\[[^\]]*\]\s*)*\{((?:[^{}]|\{[^{}]*\})*)\}"#)
     private static let directory = try! NSRegularExpression(pattern: #"\{([^{}]+)\}"#)
 
+    static func graphicsPaths(in code: String) -> [String] {
+        let ns = code as NSString
+        return command.matches(in:code,range:NSRange(location:0,length:ns.length)).flatMap { m -> [String] in
+            guard ns.substring(with:m.range(at:1)) == "graphicspath" else { return [] }
+            return directory.matches(in:code,range:m.range(at:2)).map {
+                ns.substring(with:$0.range(at:1)).trimmingCharacters(in:.whitespacesAndNewlines)
+            }
+        }
+    }
+
     public static func detect(root: URL, main: URL, buffers: [URL:String] = [:]) -> ProjectMarkers {
         let root = root.standardizedFileURL, main = main.standardizedFileURL
         let base = main.deletingLastPathComponent()

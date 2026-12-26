@@ -158,7 +158,7 @@ public final class CodexClient {
         input = stdin.fileHandleForWriting
         output = stdout.fileHandleForReading
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        let _: Object = try rpc("initialize", ["clientInfo":["name":"lumentex","title":"LumenTex","version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.1.1"]])
+        let _: Object = try rpc("initialize", ["clientInfo":["name":"lumentex","title":"LumenTex","version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.2.0"]])
         try write(["method":"initialized","params":Object()])
     }
 
@@ -186,9 +186,11 @@ public final class CodexClient {
 
     private func next(deadline: Date) throws -> Object {
         guard let output else { throw ManuscriptError("Codex is unavailable.") }
+        var scanned = 0
         while !cancelled {
             guard Date() < deadline else { throw ManuscriptError("Codex timed out. No edits were applied.") }
-            if let end = bytes.firstIndex(of: 10) {
+            if let end = bytes.dropFirst(scanned).firstIndex(of: 10) {
+                scanned = 0
                 let line = bytes[..<end]
                 bytes.removeSubrange(...end)
                 guard !line.isEmpty, let obj = try JSONSerialization.jsonObject(with: line) as? Object else { continue }
@@ -199,6 +201,7 @@ public final class CodexClient {
                 }
                 return obj
             }
+            scanned = bytes.count
             var fd = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN), revents: 0)
             let count = poll(&fd, 1, 150)
             if count < 0 && errno != EINTR { throw ManuscriptError("Could not read the Codex stream.") }
@@ -322,6 +325,9 @@ public final class CodexClient {
                 deadline = Date().addingTimeInterval(timeout)
                 if name == "item/agentMessage/delta", let id = p["itemId"] as? String, let delta = p["delta"] as? String {
                     live[id,default:""] += delta
+                    if live[id]!.utf8.count > 4_000_000 {
+                        throw ManuscriptError("The streamed reply is too large. Choose a smaller scope.")
+                    }
                     if Date().timeIntervalSince(lastUpdate) > 0.045, let visible = CodexReply.streamingText(live[id]!), visible != lastVisible {
                         lastVisible = visible
                         lastUpdate = Date()
@@ -329,7 +335,10 @@ public final class CodexClient {
                     }
                 }
                 if name == "item/completed", let item = p["item"] as? Object, item["type"] as? String == "agentMessage",
-                   let text = item["text"] as? String { finalText = text }
+                   let text = item["text"] as? String {
+                    if let id = item["id"] as? String { live[id] = nil }
+                    finalText = text
+                }
             }
         } catch {
             nextID += 1

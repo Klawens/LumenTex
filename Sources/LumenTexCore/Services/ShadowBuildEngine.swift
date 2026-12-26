@@ -296,6 +296,9 @@ public final class ShadowBuildEngine {
 
         let stagingSrc: URL
         do {
+            guard stdMain.path.hasPrefix(rootPrefix), FileManager.default.fileExists(atPath:stdMain.path) else {
+                throw ManuscriptError("Choose a main file inside the open project.")
+            }
             appendLog("=== LumenTex Shadow Build ===\n")
             appendLog("Project: \(stdRoot.path)\n")
             appendLog("Main file: \(mainRelPath)\n")
@@ -421,8 +424,14 @@ public final class ShadowBuildEngine {
                         appendLog("Bibliography up to date (\(tool))\n")
                     } else {
                         appendLog("\n--- Bibliography: \(tool) \(mainBaseName) ---\n")
-                        exitCode = runProcess(executable: path, arguments: [mainBaseName], workingDirectory: stagingWorkDir,
-                                              environment: env, onOutput: appendLog).exitCode
+                        let bibliography = runProcess(executable: path, arguments: [mainBaseName], workingDirectory: stagingWorkDir,
+                                                      environment: env, onOutput: appendLog)
+                        exitCode = bibliography.exitCode
+                        if tool == "biber", exitCode != 0, !wasCancelled(),
+                           bibliography.output.contains("binary with lipo failed") {
+                            exitCode = retryUniversalBiber(path, base: mainBaseName, in: stagingWorkDir,
+                                                           environment: env, onOutput: appendLog)
+                        }
                         guard exitCode == 0 else { break }
                         ranBib = true
                         if !wasCancelled() { cache.record() }
@@ -692,6 +701,34 @@ public final class ShadowBuildEngine {
             "Table widths have changed. Rerun LaTeX"
         ]
         return triggers.contains { log.contains($0) }
+    }
+
+    /// Older MacTeX Biber launchers use a lipo invocation that newer tools reject.
+    /// Retry only that launcher error using the verified native slice of the same binary.
+    private func retryUniversalBiber(_ path: String, base: String, in work: URL,
+                                     environment: [String:String], onOutput: @escaping (String) -> Void) -> Int32 {
+        #if arch(arm64)
+        let arch = "arm64"
+        #else
+        let arch = "x86_64"
+        #endif
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent("LumenBiber-" + UUID().uuidString)
+        do {
+            try fm.createDirectory(at:temp,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        } catch { return 1 }
+        defer { try? fm.removeItem(at:temp) }
+        let binary = temp.appendingPathComponent("biber").path
+        onOutput("\nBiber launcher failed. Checking its native \(arch) executable…\n")
+        for (exe,args) in [("/usr/bin/lipo",[path,"-thin",arch,"-output",binary]),
+                           ("/usr/bin/codesign",["--verify","--strict",binary])] {
+            guard !wasCancelled(),
+                  runProcess(executable:exe,arguments:args,workingDirectory:temp,
+                             environment:environment,onOutput:onOutput).exitCode == 0 else { return 1 }
+        }
+        guard !wasCancelled() else { return 1 }
+        return runProcess(executable:binary,arguments:[base],workingDirectory:work,
+                          environment:environment,onOutput:onOutput).exitCode
     }
 
     private func runProcess(

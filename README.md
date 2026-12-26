@@ -4,8 +4,8 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>A native LaTeX editor for macOS, built for the revisions between first draft and submission.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.1.1/LumenTex-2.1.1-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.1.1">What's new in 2.1.1</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.2.0/LumenTex-2.2.0-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.2.0">What's new in 2.2.0</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -18,7 +18,7 @@
 
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
 
-**New in 2.1.1** · Save a paragraph while inspecting a figure. LumenTex compiles in the background and keeps that figure on screen. If the build fails, the output drawer opens and the last successful PDF stays intact.
+**New in 2.2.0** · Faster typing, cursor movement, outlines and folding in long manuscripts. Closing a background tab keeps your place. This release also fixes line tracking with Windows line endings, multi-file word counts and a Biber launcher issue. [Measurements and methodology](docs/performance.md)
 
 ## Get started
 

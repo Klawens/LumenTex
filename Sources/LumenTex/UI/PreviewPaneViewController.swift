@@ -363,7 +363,7 @@ public final class PreviewPaneViewController: NSViewController {
             compiledTab.title = stdURL.lastPathComponent
             compiledTab.lastDiskFingerprint = FileFingerprint.capture(at: stdURL)
         }
-        rebuildTabBar()
+        if !switchToTab { rebuildTabBar() }
 
         if switchToTab {
             activeTabIndex = 0
@@ -374,13 +374,17 @@ public final class PreviewPaneViewController: NSViewController {
         }
     }
 
-    public func clearCompiledPDF() {
+    public func clearCompiledPDF(keepingFigures: Bool = false) {
         lastCompiledPDFURL = nil
         if let compiledTab = tabs.first {
             compiledTab.url = nil
             compiledTab.title = "Compiled PDF"
         }
-        if tabs.count > 1 {
+        if keepingFigures && activeTabIndex != 0 {
+            rebuildTabBar()
+            return
+        }
+        if !keepingFigures && tabs.count > 1 {
             tabs.removeSubrange(1..<tabs.count)
         }
         activeTabIndex = 0
@@ -419,6 +423,11 @@ public final class PreviewPaneViewController: NSViewController {
     public func closeTab(at index: Int) {
         guard tabs.indices.contains(index), tabs[index].isClosable else { return }
         tabs.remove(at: index)
+        if activeTabIndex != index {
+            if activeTabIndex > index { activeTabIndex -= 1 }
+            rebuildTabBar()
+            return
+        }
         if activeTabIndex >= tabs.count {
             activeTabIndex = max(0, tabs.count - 1)
         }

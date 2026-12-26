@@ -334,7 +334,8 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
             return
         }
 
-        if fileKind == .latex, str.count == 1, selectedRange().length == 0 {
+        if fileKind == .latex, str.count == 1, selectedRange().length == 0, !hasMarkedText(),
+           replacementRange.location == NSNotFound || replacementRange == selectedRange() {
             let sel = selectedRange()
             let ns = string as NSString
             let nextChar: String? = sel.location < ns.length
@@ -619,20 +620,11 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
 
     // MARK: - Editing Utilities
 
+    weak var lineGutter: LineNumberGutterView?
+
     public func currentLineNumber() -> Int {
-        let ns = string as NSString
-        let loc = min(selectedRange().location, ns.length)
-        var line = 1
-        var idx = 0
-        while idx < loc {
-            let r = ns.lineRange(for: NSRange(location: idx, length: 0))
-            if NSMaxRange(r) <= loc {
-                line += 1
-            }
-            if NSMaxRange(r) == idx { break }
-            idx = NSMaxRange(r)
-        }
-        return line
+        let index = lineGutter?.lines ?? SourceLineIndex(string)
+        return index.row(at: selectedRange().location) + 1
     }
 
     public func insertSnippet(_ text: String, cursorBackOffset: Int = 0) {
@@ -735,16 +727,8 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
 
     public func scrollToLine(_ targetLine: Int, flash: Bool = true) {
         unfoldIfNeeded(containingLine: targetLine)
-        let ns = string as NSString
-        let lineIdx = max(1, targetLine)
-        var currentLine = 1
-        var pos = 0
-        while currentLine < lineIdx && pos < ns.length {
-            let r = ns.lineRange(for: NSRange(location: pos, length: 0))
-            pos = NSMaxRange(r)
-            currentLine += 1
-        }
-        let targetRange = ns.lineRange(for: NSRange(location: min(pos, ns.length), length: 0))
+        let index = lineGutter?.lines ?? SourceLineIndex(string)
+        let targetRange = index.range(row: min(max(1,targetLine),index.starts.count)-1)!
         setSelectedRange(NSRange(location: targetRange.location, length: 0))
         scrollRangeToVisible(targetRange)
 

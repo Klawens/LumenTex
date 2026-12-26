@@ -108,6 +108,7 @@ public struct ManuscriptInspector {
             }
         }
         let mainDir = ((main ?? "") as NSString).deletingLastPathComponent
+        let graphics = main.flatMap { texts[$0] }.map { ProjectMarkers.graphicsPaths(in: Self.masked($0)) } ?? []
         let project = URL(fileURLWithPath: "/project")
         for path in texts.keys.sorted() where ["tex","ltx"].contains((path as NSString).pathExtension.lowercased()) {
             let source = texts[path]!, ns = source as NSString
@@ -123,7 +124,11 @@ public struct ManuscriptInspector {
                     for part in code.substring(with: range).components(separatedBy: ",") {
                         let key = part.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !key.contains("\\"), !key.isEmpty else { continue }
-                        let exists = [mainDir,(path as NSString).deletingLastPathComponent,""].contains { dir in
+                        var dirs = [mainDir,(path as NSString).deletingLastPathComponent,""]
+                        if command == "includegraphics" {
+                            dirs += graphics.map { (mainDir as NSString).appendingPathComponent($0) }
+                        }
+                        let exists = dirs.contains { dir in
                             let url = project.appendingPathComponent(dir).appendingPathComponent(key).standardizedFileURL
                             guard url.path.hasPrefix("/project/") else { return false }
                             let rel = String(url.path.dropFirst(9))

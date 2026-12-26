@@ -42,6 +42,7 @@ public final class LineNumberGutterView: NSView {
         layer?.masksToBounds = true
         translatesAutoresizingMaskIntoConstraints = false
 
+        lines = SourceLineIndex(textView.string)
         if let storage = textView.textStorage {
             NotificationCenter.default.addObserver(self, selector: #selector(storageEdited(_:)),
                 name: NSTextStorage.didProcessEditingNotification, object: storage)
@@ -91,30 +92,22 @@ public final class LineNumberGutterView: NSView {
         min(12, max(9.5, (textView?.font?.pointSize ?? 14) - 3.5))
     }
 
-    private var lineStarts = [0]
-    private var linesDirty = true
+    private(set) var lines = SourceLineIndex()
+    private var lineStarts: [Int] { lines.starts }
+    private var lastDigits = 0
+    private var lastSize: CGFloat = 0
 
     @objc private func storageEdited(_ note: Notification) {
         guard let storage = note.object as? NSTextStorage, storage.editedMask.contains(.editedCharacters) else { return }
-        linesDirty = true
+        lines.update(storage.mutableString, edited:storage.editedRange, delta:storage.changeInLength)
         needsDisplay = true
     }
 
     private func updateThicknessIfNeeded() {
-        guard let tv = textView else { return }
-        if linesDirty {
-            linesDirty = false
-            let source = tv.string as NSString
-            lineStarts = [0]
-            var start = 0
-            while start < source.length {
-                start = NSMaxRange(source.lineRange(for: NSRange(location: start, length: 0)))
-                if start < source.length || (CharacterSet.newlines as NSCharacterSet).characterIsMember(source.character(at: start - 1)) {
-                    lineStarts.append(start)
-                }
-            }
-        }
         let digits = max(2, String(lineStarts.count).count)
+        guard digits != lastDigits || lastSize != numberSize else { return }
+        lastDigits = digits
+        lastSize = numberSize
         let sample = String(repeating: "8", count: digits) as NSString
         let font = NSFont.monospacedDigitSystemFont(ofSize: numberSize, weight: .semibold)
         // Eight points for diagnostics, nine for folding. Neither overlaps the digits.
@@ -123,15 +116,6 @@ public final class LineNumberGutterView: NSView {
             gutterWidth = desired
             onWidthChanged?(desired)
         }
-    }
-
-    private func firstVisibleLine(at offset: Int) -> Int {
-        var lower = 0, upper = lineStarts.count
-        while lower < upper {
-            let mid = (lower + upper) / 2
-            if lineStarts[mid] <= offset { lower = mid + 1 } else { upper = mid }
-        }
-        return max(0, lower - 1)
     }
 
     public override func mouseDown(with event: NSEvent) {
@@ -154,7 +138,6 @@ public final class LineNumberGutterView: NSView {
               let layoutManager = tv.layoutManager,
               let textContainer = tv.textContainer else { return }
 
-        if linesDirty { updateThicknessIfNeeded() }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSBezierPath(rect: bounds).addClip()
@@ -199,9 +182,9 @@ public final class LineNumberGutterView: NSView {
         }
 
         let selectedLoc = tv.selectedRange().location
-        let selectedRow = firstVisibleLine(at: selectedLoc)
+        let selectedRow = lines.row(at: selectedLoc)
         let numRightEdge = bounds.width - 9
-        let first = firstVisibleLine(at: charRange.location)
+        let first = lines.row(at: charRange.location)
         for row in first..<lineStarts.count {
             let index = lineStarts[row]
             guard index < nsString.length, index <= NSMaxRange(charRange) else { break }

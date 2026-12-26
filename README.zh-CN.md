@@ -4,8 +4,8 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>为论文写作与修订设计的 macOS 原生 LaTeX 编辑器</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.1.1/LumenTex-2.1.1-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.1.1">2.1.1 更新说明</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.2.0/LumenTex-2.2.0-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.2.0">2.2.0 更新说明</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp; · &nbsp;
   <a href="README.md">English</a>
 </p>
@@ -18,7 +18,7 @@
 
 读 PDF 时发现一句话需要改？按住 **⌘ 点击那句话**，光标就会跳到对应源码。改完按 **⌘J**，再看它落在版面的什么位置。你还可以在右侧打开原图，悬停预览公式，或从引用跳到文献定义。
 
-**2.1.1 新增后台编译**　放大图片检查细节时，保存源码不会把你切回主 PDF。正在阅读主 PDF 时，页面会原位更新。只有编译失败才会自动展开输出面板，上一次成功的 PDF 仍然保留。
+**2.2.0 更新**　优化长文档输入、光标移动、章节大纲和折叠。关闭后台标签页时保留当前文档与阅读位置。修复了 Windows 换行、文末折叠、多文件字数统计和一类 Biber 启动错误。[查看性能实测与测试方法](docs/performance.md)
 
 ## 开始写第一篇论文
 

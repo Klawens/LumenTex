@@ -115,7 +115,7 @@ public enum ProjectScanner {
                 enumerator.skipDescendants()
                 continue
             }
-            if url.pathExtension.lowercased() == "tex" {
+            if url.pathExtension.lowercased() == "tex", (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) != true {
                 texFiles.append(url.standardizedFileURL)
             }
         }
@@ -126,7 +126,10 @@ public enum ProjectScanner {
     /// Prefers root-level `.tex` files containing `\documentclass` and `\begin{document}`,
     /// prioritizing common names like `main.tex`, `paper.tex`, `thesis.tex`, `manuscript.tex`.
     public static func detectMainTexFile(in rootURL: URL) -> URL? {
-        let texFiles = findAllTexFiles(in: rootURL)
+        return detectMainTexFile(in:rootURL, candidates:findAllTexFiles(in:rootURL))
+    }
+
+    public static func detectMainTexFile(in rootURL: URL, candidates texFiles: [URL]) -> URL? {
         guard !texFiles.isEmpty else { return nil }
 
         let stdRoot = rootURL.standardizedFileURL.path
@@ -141,71 +144,20 @@ public enum ProjectScanner {
                 s += (30 - idx * 3)
             }
             if let content = try? String(contentsOf: url, encoding: .utf8) {
-                if content.contains("\\documentclass") { s += 100 }
-                if content.contains("\\begin{document}") { s += 100 }
+                if content.contains("\\documentclass") || content.contains("\\begin{document}") {
+                    let code = content.contains("%") ? ManuscriptInspector.masked(content) : content
+                    if code.contains("\\documentclass") { s += 100 }
+                    if code.contains("\\begin{document}") { s += 100 }
+                }
             }
             return s
         }
 
-        return texFiles.max { score($0) < score($1) }
+        return texFiles.map { ($0,score($0)) }.max { $0.1 < $1.1 }?.0
     }
 
     /// Extracts `\part`, `\chapter`, `\section`, `\subsection`, `\subsubsection`, `\paragraph` headings from LaTeX source.
     public static func extractOutline(from latexSource: String) -> [OutlineItem] {
-        let pattern = #"\\(part|chapter|section|subsection|subsubsection|paragraph)\*?(?:\[[^\]]*\])?\{([^}]+)\}"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-
-        let levelMap: [String: Int] = [
-            "part": 0,
-            "chapter": 0,
-            "section": 1,
-            "subsection": 2,
-            "subsubsection": 3,
-            "paragraph": 4
-        ]
-
-        var items: [OutlineItem] = []
-        let lines = latexSource.components(separatedBy: .newlines)
-        for (idx, rawLine) in lines.enumerated() {
-            // Strip comment portion before matching
-            let codeLine: String
-            if let commentIdx = findUnescapedPercent(in: rawLine) {
-                codeLine = String(rawLine[..<commentIdx])
-            } else {
-                codeLine = rawLine
-            }
-
-            let ns = codeLine as NSString
-            let range = NSRange(location: 0, length: ns.length)
-            regex.enumerateMatches(in: codeLine, range: range) { match, _, _ in
-                guard let m = match else { return }
-                let cmd = ns.substring(with: m.range(at: 1))
-                let title = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
-                items.append(OutlineItem(
-                    title: title,
-                    level: levelMap[cmd] ?? 1,
-                    lineNumber: idx + 1,
-                    command: cmd
-                ))
-            }
-        }
-        return items
-    }
-
-    private static func findUnescapedPercent(in line: String) -> String.Index? {
-        var escaped = false
-        for idx in line.indices {
-            let ch = line[idx]
-            if escaped {
-                escaped = false
-                continue
-            }
-            if ch == "\\" {
-                escaped = true
-            } else if ch == "%" {
-                return idx
-            }
-        }
-        return nil
+        TeXStructure(latexSource, includeFolds: false).outline
     }
 }

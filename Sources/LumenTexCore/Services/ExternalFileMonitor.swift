@@ -56,7 +56,7 @@ public enum ExternalChangeEvaluator {
         }
 
         // Ignore timestamp-only metadata touches when content didn't actually change
-        if diskContent == savedContent {
+        if diskContent.utf8.elementsEqual(savedContent.utf8) {
             return .unchanged
         }
 

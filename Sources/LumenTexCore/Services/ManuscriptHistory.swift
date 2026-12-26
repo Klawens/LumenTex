@@ -200,6 +200,9 @@ public final class ManuscriptHistory {
         let paths = edits.keys.sorted()
         try verify(expected, paths: paths)
         let backup = try capture("Before " + reason, main: expected.main, engine: expected.engine, milestone: true, refresh: true)
+        guard paths.allSatisfy({ backup.files[$0] == expected.files[$0] }) else {
+            throw ManuscriptError("The project changed while preparing the recovery version. Refresh before retrying.")
+        }
         try verify(expected, paths: paths)
         var completed: [String] = []
         do {
@@ -221,9 +224,17 @@ public final class ManuscriptHistory {
             }
         } catch {
             for path in completed.reversed() {
-                guard let url = try? target(path), let written = try? Data(contentsOf: url), written == edits[path],
-                      let old = backup.files[path] else { continue }
-                try? data(old).write(to: url, options: .atomic)
+                guard let url = try? target(path) else { continue }
+                var coordinationError: NSError?
+                NSFileCoordinator().coordinate(writingItemAt:url, options:.forReplacing, error:&coordinationError) { location in
+                    guard let written = try? Data(contentsOf:location), written == edits[path] else { return }
+                    if let old = backup.files[path] {
+                        try? self.data(old).write(to:location,options:.atomic)
+                    } else {
+                        // Roll back only a file created by this batch that still matches its output.
+                        try? self.fm.removeItem(at:location)
+                    }
+                }
             }
             throw ManuscriptError("\(error.localizedDescription) Check the saved ‘Before \(reason)’ milestone before retrying.")
         }
