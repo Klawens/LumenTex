@@ -71,6 +71,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private let rawLogScroll = NSScrollView()
     private let rawLogView = NSTextView()
     public private(set) var isLogDrawerVisible = false
+    private var openedForFailure = false
 
     private let spellQueue = DispatchQueue(label: "com.lumentex.spellcheck", qos: .utility)
     private var spellGeneration: Int = 0
@@ -1179,6 +1180,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     }
 
     public func setLogDrawerVisible(_ visible: Bool) {
+        openedForFailure = false
         isLogDrawerVisible = visible
         logContainer.isHidden = !visible
         if visible {
@@ -1187,7 +1189,9 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         }
     }
 
-    public func resetBuildLogForNewBuild() {
+    public func resetBuildLogForNewBuild(automatic: Bool = false) {
+        // Dismiss only output that the app revealed. Respect a manually opened log.
+        if automatic && openedForFailure { setLogDrawerVisible(false) }
         rawLogView.string = ""
         diagnostics = []
         currentMissingFiles = []
@@ -1205,12 +1209,12 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
                 .foregroundColor: NSColor.labelColor
             ]
         ))
-        if shouldAutoScroll {
+        if isLogDrawerVisible && shouldAutoScroll {
             rawLogView.scrollToEndOfDocument(nil)
         }
     }
 
-    public func updateBuildResult(_ result: BuildResult) {
+    public func updateBuildResult(_ result: BuildResult, revealOutput: Bool) {
         diagnostics = result.diagnostics
         currentMissingFiles = result.missingFiles
         if !result.missingFiles.isEmpty {
@@ -1224,10 +1228,13 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         issuesTable.reloadData()
         logSummaryLabel.stringValue = result.summaryMessage
         refreshFoldRegionsAndDecorations()
-        if !result.success || result.errorCount > 0 {
+        if revealOutput {
             logModeControl.selectedSegment = result.diagnostics.isEmpty ? 1 : 0
             logModeChanged()
-            setLogDrawerVisible(true)
+            if !isLogDrawerVisible {
+                setLogDrawerVisible(true)
+                openedForFailure = true
+            }
         }
     }
 

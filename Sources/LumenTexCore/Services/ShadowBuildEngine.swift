@@ -472,6 +472,7 @@ public final class ShadowBuildEngine {
             appendLog("\n=== Build cancelled by user ===\n")
             return BuildResult(
                 success: false,
+                cancelled: true,
                 engine: engine,
                 mainTexURL: stdMain,
                 outputPDFURL: nil,

@@ -55,8 +55,9 @@ public final class MainWindowController: NSWindowController,
     private var outlineWork: DispatchWorkItem?
     private var events: ProjectEvents?
     private var automaticBuild = false
+    private var stopRequested = false
     private var rebuildPending = false
-    private var savedByBuild: [URL: FileFingerprint] = [:]
+    private var localSaves: [URL: FileFingerprint] = [:]
     private var cachedFileWords = 0
     private var externalSyncTimer: Timer?
     private var cachedWholePaperWords: Int = 0
@@ -619,18 +620,18 @@ public final class MainWindowController: NSWindowController,
         finishManuscriptHistory()
         manuscript = ManuscriptSession(root: stdFolder, owner: self)
         projectRootURL = stdFolder
-        savedByBuild.removeAll()
+        localSaves.removeAll()
         rebuildPending = false
         events = ProjectEvents(root: stdFolder) { [weak self] urls, dropped in
             guard let self, self.projectRootURL == stdFolder else { return }
             self.checkForExternalChanges()
-            let inputs = Set(urls.map { $0.standardizedFileURL }.filter { url in
+            let inputs = Set(urls.map { $0.standardizedFileURL }).filter { url in
                 guard ProjectEvents.isInput(url, root: stdFolder, main: self.mainTexURL) else { return false }
-                if let saved = self.savedByBuild.removeValue(forKey: url), FileFingerprint.capture(at: url) == saved {
+                if let saved = self.localSaves.removeValue(forKey: url), FileFingerprint.capture(at: url) == saved {
                     return false
                 }
                 return true
-            })
+            }
             if dropped || !inputs.isEmpty || urls.contains(where: { ManuscriptHistory.isText($0.path) && !FileKind.isBuildArtifact($0) }) {
                 self.manuscript?.record("Saved changes")
             }
@@ -743,6 +744,7 @@ public final class MainWindowController: NSWindowController,
         compileOnSaveDebounce?.cancel()
         rebuildPending = false
         if isCompiling {
+            stopRequested = true
             buildEngine.cancelCurrentBuild()
             return
         }
@@ -794,13 +796,14 @@ public final class MainWindowController: NSWindowController,
             return
         }
 
-        for url in edited { savedByBuild[url] = FileFingerprint.capture(at: url) }
+        for url in edited { localSaves[url] = FileFingerprint.capture(at: url) }
+        stopRequested = false
         automaticBuild = automatic
         isCompiling = true
         compileCapsule.isCompiling = true
         compileSpinner.startAnimation(nil)
         statusBuildLabel.stringValue = "Compiling with \(selectedEngine.shortName)..."
-        editorVC.resetBuildLogForNewBuild()
+        editorVC.resetBuildLogForNewBuild(automatic: automatic)
 
         let engine = selectedEngine
         let archive = manuscript
@@ -834,10 +837,12 @@ public final class MainWindowController: NSWindowController,
                 self.compileCapsule.isCompiling = false
                 self.compileSpinner.stopAnimation(nil)
                 self.statusBuildLabel.stringValue = (result.success ? "✓   " : "") + result.summaryMessage
-                self.editorVC.updateBuildResult(result)
+                let superseded = self.stopRequested || (automatic && self.rebuildPending)
+                let reveal = result.shouldRevealOutput(automatic: automatic, superseded: superseded)
+                self.editorVC.updateBuildResult(result, revealOutput: reveal)
 
                 if let pdfURL = result.outputPDFURL {
-                    self.previewVC.loadCompiledPDF(at: pdfURL, switchToTab: true)
+                    self.previewVC.loadCompiledPDF(at: pdfURL, switchToTab: !automatic && !superseded)
                     if AppSettings.shared.showAuxFiles { self.refreshProjectTree() }
                 }
             }
@@ -1124,6 +1129,8 @@ public final class MainWindowController: NSWindowController,
     }
 
     public func editorPane(_ pane: EditorPaneViewController, didSaveDocument url: URL) {
+        // The save callback already schedules a build. Ignore its matching filesystem echo.
+        localSaves[url.standardizedFileURL] = FileFingerprint.capture(at: url)
         manuscript?.record("Saved changes")
         // Only refresh sidebar if this is a brand-new .tex file not yet tracked (avoids disrupting folder state on ⌘S)
         let stdURL = url.standardizedFileURL

@@ -1,4 +1,5 @@
 import Foundation
+import CoreServices
 import AppKit
 import Testing
 @testable import LumenTexCore
@@ -724,6 +725,39 @@ extension LumenTexTests {
         }
         #expect(!result.success)
         #expect(result.summaryMessage == "Build cancelled")
+        #expect(result.cancelled)
+        #expect(!result.shouldRevealOutput(automatic: true, superseded: false))
         #expect(try String(contentsOf: pdf, encoding: .utf8) == "good")
+    }
+}
+
+extension LumenTexTests {
+    @Test func stagingClonesDoNotRestartAutomaticBuilds() {
+        let own = UInt32(kFSEventStreamEventFlagOwnEvent)
+        let clone = UInt32(kFSEventStreamEventFlagItemCloned)
+        let created = UInt32(kFSEventStreamEventFlagItemCreated)
+        let saved = UInt32(kFSEventStreamEventFlagItemModified | kFSEventStreamEventFlagItemRenamed)
+        #expect(!ProjectEvents.isChange(own | clone | saved))
+        #expect(!ProjectEvents.isChange(own | clone | created))
+        #expect(ProjectEvents.isChange(clone | created))
+        #expect(ProjectEvents.isChange(saved | own))
+        #expect(ProjectEvents.isChange(saved))
+    }
+
+    @Test func automaticOutputOnlyForCurrentFailures() {
+        let root = FileManager.default.temporaryDirectory
+        func result(_ success: Bool, _ severity: BuildDiagnostic.Severity) -> BuildResult {
+            BuildResult(success: success, engine: .pdflatex, mainTexURL: root.appendingPathComponent("study.tex"),
+                        outputPDFURL: nil, stagingDirectory: root, stagingMainTexRelativePath: "study.tex",
+                        stagingPDFURL: nil, logOutput: "", diagnostics: [
+                            BuildDiagnostic(severity: severity, fileURL: nil, fileDisplay: "study.tex", line: 3, message: "Example")
+                        ], duration: 0, summaryMessage: "")
+        }
+        #expect(!result(true,.warning).shouldRevealOutput(automatic:true,superseded:false))
+        #expect(!result(true,.error).shouldRevealOutput(automatic:true,superseded:false))
+        #expect(!result(false,.error).shouldRevealOutput(automatic:true,superseded:true))
+        #expect(result(false,.error).shouldRevealOutput(automatic:true,superseded:false))
+        #expect(result(false,.warning).shouldRevealOutput(automatic:true,superseded:false))
+        #expect(result(false,.error).shouldRevealOutput(automatic:false,superseded:false))
     }
 }

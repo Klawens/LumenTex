@@ -158,7 +158,7 @@ public final class CodexClient {
         input = stdin.fileHandleForWriting
         output = stdout.fileHandleForReading
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        let _: Object = try rpc("initialize", ["clientInfo":["name":"lumentex","title":"LumenTex","version":"2.1.0"]])
+        let _: Object = try rpc("initialize", ["clientInfo":["name":"lumentex","title":"LumenTex","version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.1.1"]])
         try write(["method":"initialized","params":Object()])
     }
 

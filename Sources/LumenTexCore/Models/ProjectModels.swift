@@ -179,6 +179,7 @@ public struct BuildDiagnostic: Equatable, Identifiable {
 
 public struct BuildResult {
     public let success: Bool
+    public let cancelled: Bool
     public let engine: TeXEngine
     public let mainTexURL: URL
     public let outputPDFURL: URL?
@@ -193,6 +194,7 @@ public struct BuildResult {
 
     public init(
         success: Bool,
+        cancelled: Bool = false,
         engine: TeXEngine,
         mainTexURL: URL,
         outputPDFURL: URL?,
@@ -206,6 +208,7 @@ public struct BuildResult {
         summaryMessage: String
     ) {
         self.success = success
+        self.cancelled = cancelled
         self.engine = engine
         self.mainTexURL = mainTexURL
         self.outputPDFURL = outputPDFURL
@@ -217,6 +220,11 @@ public struct BuildResult {
         self.missingFiles = missingFiles
         self.duration = duration
         self.summaryMessage = summaryMessage
+    }
+
+    public func shouldRevealOutput(automatic: Bool, superseded: Bool) -> Bool {
+        guard !cancelled, !superseded else { return false }
+        return !success || (!automatic && errorCount > 0)
     }
 
     public var errorCount: Int {
