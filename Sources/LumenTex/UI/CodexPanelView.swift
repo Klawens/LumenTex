@@ -13,11 +13,11 @@ struct CodexPanelView: View {
         .sheet(isPresented:$model.sourcePreview) {
             VStack(alignment:.leading,spacing:12) {
                 HStack {
-                    Text("Source for this request").font(.headline)
+                    Text(L("Source for this request")).font(.headline)
                     Spacer()
-                    Button("Done") { model.sourcePreview = false }.keyboardShortcut(.cancelAction)
+                    Button(L("Done")) { model.sourcePreview = false }.keyboardShortcut(.cancelAction)
                 }
-                Text("The prompt also includes your instruction and the existing Codex conversation context.")
+                Text(L("The prompt also includes your instruction and the existing Codex conversation context."))
                     .font(.callout).foregroundStyle(.secondary)
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:12) {
@@ -36,21 +36,21 @@ struct CodexPanelView: View {
     private var connection: some View {
         VStack(alignment:.leading,spacing:9) {
             HStack {
-                Text("Connect conversation").font(Font(TexTypography.editorialHeading(sizeDelta:4)))
+                Text(L("Connect conversation")).font(Font(TexTypography.editorialHeading(sizeDelta:4)))
                 Spacer()
-                if !model.conversation.isEmpty { Button("Back") { model.back() } }
+                if !model.conversation.isEmpty { Button(L("Back")) { model.back() } }
             }
-            Picker("Mode",selection:$model.mode) {
-                ForEach(CodexMode.allCases,id:\.self) { mode in Text(mode.rawValue).tag(mode) }
+            Picker(L("Mode"),selection:$model.mode) {
+                ForEach(CodexMode.allCases,id:\.self) { mode in Text(L(mode.rawValue)).tag(mode) }
             }.pickerStyle(.segmented).labelsHidden()
             Text(model.mode == .resume
-                 ? "Continue appends your request to the original conversation. Use an idle thread. Its read-only settings may carry over."
-                 : "Branch copies the existing context once, then keeps using the new conversation.")
+                 ? L("Continue appends your request to the original conversation. Use an idle thread. Its read-only settings may carry over.")
+                 : L("Branch copies the existing context once, then keeps using the new conversation."))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
-                TextField("Search conversations or paste an ID",text:$model.search).textFieldStyle(.roundedBorder)
+                TextField(L("Search conversations or paste an ID"),text:$model.search).textFieldStyle(.roundedBorder)
                     .onSubmit { model.list() }
-                Button("Search") { model.list() }
+                Button(L("Search")) { model.list() }
             }
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:0) {
@@ -63,7 +63,7 @@ struct CodexPanelView: View {
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if thread.busy { Text("Busy").font(.caption) }
+                                if thread.busy { Text(L("Busy")).font(.caption) }
                                 if thread.id == model.binding?.threadID { Image(systemName:"checkmark") }
                                 else { Image(systemName:"chevron.right").foregroundStyle(.tertiary) }
                             }.padding(.vertical,8).padding(.horizontal,5).contentShape(Rectangle())
@@ -72,17 +72,17 @@ struct CodexPanelView: View {
                         Divider()
                     }
                     if model.loading { ProgressView().controlSize(.small).padding() }
-                    else if model.hasMore { Button("Load more") { model.list(more:true) }.padding(8) }
-                    else if model.threads.isEmpty { Text("No matching conversations.").foregroundStyle(.secondary).padding(8) }
+                    else if model.hasMore { Button(L("Load more")) { model.list(more:true) }.padding(8) }
+                    else if model.threads.isEmpty { Text(L("No matching conversations.")).foregroundStyle(.secondary).padding(8) }
                 }
             }
             if !model.notice.isEmpty { notice }
-            Toggle("Remember for this project",isOn:$model.remember)
+            Toggle(L("Remember for this project"),isOn:$model.remember)
             HStack {
-                Button("Choose CLI…") { model.selectCLI() }.help(model.cli?.path ?? "Select a Codex executable")
-                if model.binding != nil { Button("Unlink") { model.unlink() } }
+                Button(L("Choose CLI…")) { model.selectCLI() }.help(model.cli?.path ?? L("Select a Codex executable"))
+                if model.binding != nil { Button(L("Unlink")) { model.unlink() } }
                 Spacer()
-                Button("New conversation") { model.bind(nil) }.disabled(model.cli == nil)
+                Button(L("New conversation")) { model.bind(nil) }.disabled(model.cli == nil)
             }
         }
     }
@@ -98,20 +98,20 @@ struct CodexPanelView: View {
                 Image(systemName:"bubble.left.and.text.bubble.right").foregroundStyle(.red)
                 Button { model.choose() } label: {
                     HStack(spacing:4) {
-                        Text(model.mode.rawValue).fontWeight(.semibold)
+                        Text(L(model.mode.rawValue)).fontWeight(.semibold)
                         Text("· " + model.conversation).lineLimit(1).truncationMode(.middle)
                         Image(systemName:"chevron.down").font(.caption2)
                     }
                 }.buttonStyle(.plain).disabled(model.busy || model.previewing)
-                    .help(model.binding?.destination ?? "Choose a conversation")
+                    .help(model.binding?.destination ?? L("Choose a conversation"))
                 Spacer()
                 Button { model.captureSelection() } label: { Image(systemName:"arrow.clockwise") }
-                    .help("Use the current editor selection").disabled(model.busy || model.previewing)
+                    .help(L("Use the current editor selection")).disabled(model.busy || model.previewing)
             }
             HStack {
-                Picker("Scope",selection:Binding(get:{model.scope},set:{model.setScope($0)})) {
+                Picker(L("Scope"),selection:Binding(get:{model.scope},set:{model.setScope($0)})) {
                     ForEach(CodexScope.allCases,id:\.self) { scope in
-                        if scope != .selection || model.hasSelection { Text(scope.rawValue).tag(scope) }
+                        if scope != .selection || model.hasSelection { Text(L(scope.rawValue)).tag(scope) }
                     }
                 }.labelsHidden().frame(width:129).disabled(model.busy || model.previewing)
                 if let draft = model.draft {
@@ -121,7 +121,7 @@ struct CodexPanelView: View {
                     Spacer()
                     Button { model.sourcePreview = true } label: {
                         Label("\(draft.characters) characters",systemImage:"eye").monospacedDigit()
-                    }.buttonStyle(.plain).help("Inspect exactly which source text will be sent")
+                    }.buttonStyle(.plain).help(L("Inspect exactly which source text will be sent"))
                 }
             }.font(.callout).foregroundStyle(.secondary)
             if !model.exchanges.isEmpty {
@@ -136,7 +136,7 @@ struct CodexPanelView: View {
                                     Text(turn.answer).textSelection(.enabled).lineSpacing(3)
                                 }
                             }
-                            if model.busy { HStack { ProgressView().controlSize(.small); Text("Waiting for Codex…").foregroundStyle(.secondary) } }
+                            if model.busy { HStack { ProgressView().controlSize(.small); Text(L("Waiting for Codex…")).foregroundStyle(.secondary) } }
                             Color.clear.frame(height:1).id("bottom")
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.frame(minHeight:45,maxHeight:model.selected == nil ? .infinity : 145)
@@ -150,7 +150,7 @@ struct CodexPanelView: View {
             if !model.notice.isEmpty { notice }
             ZStack(alignment:.topLeading) {
                 if model.instruction.isEmpty {
-                    Text(model.selected == nil ? "Ask a question or describe the revision…" : "Refine this proposal…")
+                    Text(model.selected == nil ? L("Ask a question or describe the revision…") : L("Refine this proposal…"))
                         .foregroundStyle(.tertiary).padding(.horizontal,10).padding(.vertical,7)
                 }
                 TextEditor(text:$model.instruction).scrollContentBackground(.hidden).focused($composing)
@@ -159,12 +159,12 @@ struct CodexPanelView: View {
                 .background(.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).stroke(.primary.opacity(0.12)))
             HStack {
-                Text(model.previewing ? "Compiling a private copy…" : "Only accepted edits enter your editor.")
+                Text(model.previewing ? L("Compiling a private copy…") : L("Only accepted edits enter your editor."))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if model.busy || model.previewing { Button("Stop") { model.stop() } }
+                if model.busy || model.previewing { Button(L("Stop")) { model.stop() } }
                 else {
-                    Button("Send   ⌘↩") { model.send() }.keyboardShortcut(.return,modifiers:.command)
+                    Button(L("Send   ⌘↩")) { model.send() }.keyboardShortcut(.return,modifiers:.command)
                         .buttonStyle(.borderedProminent)
                         .disabled(model.draft == nil || model.instruction.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }
@@ -176,7 +176,7 @@ struct CodexPanelView: View {
         VStack(alignment:.leading,spacing:7) {
             HStack {
                 Button("\(edit.path) · L\(edit.line)") { model.locate() }.buttonStyle(.link).lineLimit(1)
-                if edit.numbersChanged { Label("Numbers",systemImage:"number").foregroundStyle(.orange).font(.caption) }
+                if edit.numbersChanged { Label(L("Numbers"),systemImage:"number").foregroundStyle(.orange).font(.caption) }
                 Spacer()
                 Button { model.index -= 1; model.locate() } label:{Image(systemName:"chevron.left")}.disabled(model.index == 0)
                 Text("\(model.index + 1) / \(model.remaining.count)").monospacedDigit().font(.caption)
@@ -190,14 +190,14 @@ struct CodexPanelView: View {
                 }
             }.id(edit.id).frame(minHeight:82,maxHeight:.infinity)
             HStack {
-                Button("Preview PDF") { model.preview() }
+                Button(L("Preview PDF")) { model.preview() }
                 Spacer()
-                Menu("All") {
-                    Button("Accept all") { model.decide(accept:true,all:true) }
-                    Button("Reject all") { model.decide(accept:false,all:true) }
+                Menu(L("All")) {
+                    Button(L("Accept all")) { model.decide(accept:true,all:true) }
+                    Button(L("Reject all")) { model.decide(accept:false,all:true) }
                 }.fixedSize().disabled(model.remaining.count < 2)
-                Button("Reject") { model.decide(accept:false,all:false) }
-                Button("Accept") { model.decide(accept:true,all:false) }.buttonStyle(.borderedProminent).tint(.green)
+                Button(L("Reject")) { model.decide(accept:false,all:false) }
+                Button(L("Accept")) { model.decide(accept:true,all:false) }.buttonStyle(.borderedProminent).tint(.green)
             }
         }
     }

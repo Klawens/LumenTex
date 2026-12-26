@@ -2,10 +2,11 @@
   <img src="docs/images/icon.png" alt="" width="100">
 </p>
 <h1 align="center">LumenTex</h1>
-<p align="center"><strong>A native LaTeX editor for macOS, built for the revisions between first draft and submission.</strong></p>
+<p align="center"><strong>A LaTeX editor for writing, reviewing and preparing research papers.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.2.0/LumenTex-2.2.0-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.2.0">What's new in 2.2.0</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.0/LumenTex-2.3.0-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.0/LumenTex-2.3.0-Windows-x64.zip"><strong>Windows x64 preview ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.0">What's new in 2.3.0</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -18,7 +19,9 @@
 
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
 
-**New in 2.2.0** · Faster typing, cursor movement, outlines and folding in long manuscripts. Closing a background tab keeps your place. This release also fixes line tracking with Windows line endings, multi-file word counts and a Biber launcher issue. [Measurements and methodology](docs/performance.md)
+**New in 2.3.0** · Choose English, Simplified Chinese, Japanese, Korean or German from the globe. Couple editor and PDF scrolling, see active sessions by version or turn off sharing from the status bar. Check for updates at launch, hourly or manually. Closing the window prompts for unsaved edits and keeps the app available.
+
+**Platform note** · Screenshots and shortcuts below are from macOS. Windows is an initial Qt port, untested on Windows. Extract the complete ZIP and open LumenTex.exe. Try a project copy first. [Platform differences and privacy](docs/guide.md#version-230)
 
 ## Get started
 

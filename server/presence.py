@@ -1,0 +1,112 @@
+"""Single-process, memory-only online counts. Run behind a TCP forwarder."""
+import asyncio
+import heapq
+import json
+import re
+import ssl
+import time
+from collections import Counter
+
+TTL = 90
+MAX_SESSIONS = 50000
+MAX_VERSIONS = 128
+VERSION = re.compile(r"(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}")
+SESSION = re.compile(r"[0-9a-f]{32}")
+
+
+class Counts:
+    def __init__(self):
+        self.active = {}
+        self.deadlines = []
+        self.versions = Counter()
+
+    def expire(self, now):
+        while self.deadlines and self.deadlines[0][0] <= now:
+            expiry, key = heapq.heappop(self.deadlines)
+            if self.active.get(key, (None,))[0] == expiry:
+                self.remove(key)
+
+    def remove(self, key):
+        _, version = self.active.pop(key)
+        self.versions[version] -= 1
+        if not self.versions[version]:
+            del self.versions[version]
+
+    def snapshot(self, body=None, now=None):
+        now = time.monotonic() if now is None else now
+        self.expire(now)
+        if body is not None:
+            if not isinstance(body, dict) or set(body) != {"session", "version"}:
+                raise ValueError()
+            key, version = body["session"], body["version"]
+            if not (isinstance(key, str) and SESSION.fullmatch(key)
+                    and isinstance(version, str) and VERSION.fullmatch(version)):
+                raise ValueError()
+            if (key not in self.active and len(self.active) >= MAX_SESSIONS
+                    or version not in self.versions and len(self.versions) >= MAX_VERSIONS):
+                raise OverflowError()
+            old = self.active.get(key)
+            if not old or now - (old[0] - TTL) >= 5 or old[1] != version:
+                if old:
+                    self.remove(key)
+                self.active[key] = (now + TTL, version)
+                self.versions[version] += 1
+                heapq.heappush(self.deadlines, (now + TTL, key))
+                if len(self.deadlines) > MAX_SESSIONS * 2:
+                    self.deadlines = [(v[0], k) for k, v in self.active.items()]
+                    heapq.heapify(self.deadlines)
+        return {"total": len(self.active), "versions": dict(self.versions)}
+
+
+counts = Counts()
+
+
+async def respond(reader):
+    headers = (await reader.readuntil(b"\r\n\r\n")).split(b"\r\n")
+    if headers[0] == b"GET /v1/online HTTP/1.1":
+        return counts.snapshot()
+    if headers[0] != b"POST /v1/online HTTP/1.1":
+        raise ValueError()
+    lengths = [line.split(b":", 1)[1].strip() for line in headers if line.lower().startswith(b"content-length:")]
+    if (len(lengths) != 1 or not lengths[0].isdigit() or not 1 <= int(lengths[0]) <= 160
+            or any(line.lower().startswith(b"transfer-encoding:") for line in headers)):
+        raise ValueError()
+    body = json.loads(await reader.readexactly(int(lengths[0])))
+    if not isinstance(body, dict):
+        raise ValueError()
+    return counts.snapshot(body)
+
+
+async def handle(reader, writer):
+    try:
+        status, payload = "200 OK", b"{}"
+        try:
+            payload = json.dumps(await asyncio.wait_for(respond(reader), 4)).encode()
+        except (ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
+            status = "400 Bad Request"
+        except OverflowError:
+            status = "503 Service Unavailable"
+        writer.write((f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\n"
+                      f"Content-Length: {len(payload)}\r\nCache-Control: no-store\r\n"
+                      "Connection: close\r\n\r\n").encode() + payload)
+        await asyncio.wait_for(writer.drain(), 3)
+    except (ConnectionError, asyncio.TimeoutError):
+        pass
+    finally:
+        writer.close()
+
+
+async def main():
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls.load_cert_chain("tls.crt", "tls.key")
+    server = await asyncio.start_server(handle, "127.0.0.1", 43751, ssl=tls,
+                                        ssl_handshake_timeout=4, limit=4096)
+    async with server:
+        while True:
+            await asyncio.sleep(5)
+            counts.expire(time.monotonic())
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

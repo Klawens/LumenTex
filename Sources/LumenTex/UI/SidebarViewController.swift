@@ -408,10 +408,10 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
     private var isRestoringExpansion = false
 
     private let headerView = NSView()
-    private let eyebrowLabel = NSTextField(labelWithString: "MANUSCRIPT")
-    private let projectTitleLabel = NSTextField(labelWithString: "No Manuscript")
+    private let eyebrowLabel = NSTextField(labelWithString: L("MANUSCRIPT"))
+    private let projectTitleLabel = NSTextField(labelWithString: L("No Manuscript"))
     private let mastheadRule = NSView()
-    private let modePill = EditorialSegmentedPill(titles: ["Files", "Outline"])
+    private let modePill = EditorialSegmentedPill(titles: [L("Files"), L("Outline")])
 
     private let fileScroll = NSScrollView()
     private let outlineView = ProjectOutlineView()
@@ -419,8 +419,8 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
     private static let compactThreshold: CGFloat = 96
     private var slim = false
     private var dividers: [NSBox] = []
-    private let fileHeading = NSButton(title: "FILES", target: nil, action: nil)
-    private let outlineHeading = NSButton(title: "OUTLINE", target: nil, action: nil)
+    private let fileHeading = NSButton(title: L("FILES"), target: nil, action: nil)
+    private let outlineHeading = NSButton(title: L("OUTLINE"), target: nil, action: nil)
     private lazy var fileHeight = fileScroll.heightAnchor.constraint(equalToConstant: 0)
     private lazy var collapsedOutline = tocScroll.heightAnchor.constraint(equalToConstant: 0)
     private var layoutMode: SidebarLayout?
@@ -438,16 +438,31 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         else { outlineView.deselectAll(nil) }
     }
 
+    func refreshLanguage() {
+        modePill.titles = [L("Files"), L("Outline")]
+        modePill.needsDisplay = true
+        if projectRootURL == nil { projectTitleLabel.stringValue = L("No Manuscript") }
+        fileHeading.title = "  " + L("FILES") + "    /    " + String(rootNodes.count)
+        outlineHeading.title = "  " + L("OUTLINE") + "    /    " + String(outlineItems.count)
+        eyebrowLabel.stringValue = layoutMode?.usesHeaders == true || layoutMode?.filesVisible == true ? L("MANUSCRIPT") : L("DOCUMENT OUTLINE")
+        for case let button as NSButton in desk.arrangedSubviews {
+            button.title = "  " + L(ManuscriptPage.allCases[button.tag].rawValue)
+        }
+        newFilePill.toolTip = L("New File in Project")
+        refreshPill.toolTip = L("Refresh Project Tree")
+        auxPill.toolTip = L("Show / Hide .aux, .log, and build files")
+    }
+
     private func addDesk() {
         desk.orientation = .vertical
         desk.alignment = .leading
         desk.spacing = 7
         for (mode,icon) in [(ManuscriptPage.review,"text.badge.checkmark"),(.history,"clock.arrow.circlepath"),(.references,"books.vertical"),(.inspector,"checklist")] {
-            let button = NSButton(title:"  " + mode.rawValue, target:self, action:#selector(openTool(_:)))
+            let button = NSButton(title:"  " + L(mode.rawValue), target:self, action:#selector(openTool(_:)))
             button.tag = ManuscriptPage.allCases.firstIndex(of:mode)!
             button.isBordered = false
             button.font = .systemFont(ofSize:12,weight:.medium)
-            button.image = NSImage(systemSymbolName:icon,accessibilityDescription:mode.rawValue)
+            button.image = NSImage(systemSymbolName:icon,accessibilityDescription:L(mode.rawValue))
             button.symbolConfiguration = .init(pointSize:13,weight:.regular)
             button.imagePosition = .imageLeading
             button.contentTintColor = .secondaryLabelColor
@@ -481,7 +496,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         layoutMode = mode
         fileScroll.isHidden = !mode.filesVisible
         tocScroll.isHidden = !mode.outlineVisible
-        eyebrowLabel.stringValue = useHeaders || mode.filesVisible ? "MANUSCRIPT" : "DOCUMENT OUTLINE"
+        eyebrowLabel.stringValue = useHeaders || mode.filesVisible ? L("MANUSCRIPT") : L("DOCUMENT OUTLINE")
         if useHeaders {
             for (heading, visible) in [(fileHeading,mode.filesVisible), (outlineHeading,mode.outlineVisible)] {
                 heading.image = NSImage(systemSymbolName: visible ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
@@ -499,7 +514,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
     private let regular = NSView()
     private let rail = NSView()
     private var railButtons: [ProjectMarker:RailButton] = [:]
-    private let railAux = RailButton("gearshape", "Show / hide build files")
+    private let railAux = RailButton("gearshape", L("Show / hide build files"))
     private var projectNodes: [String:ProjectFileNode] = [:]
     private var markers = ProjectMarkers()
     private var automatic = ProjectMarkers()
@@ -508,9 +523,9 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
     private let tocTable = NSTableView()
 
     private let footerView = NSView()
-    private let auxPill = SidebarFooterPill(title: "Aux", tooltip: "Show / Hide .aux, .log, and build files")
-    private let newFilePill = SidebarFooterPill(symbol: "doc.badge.plus", tooltip: "New File in Project")
-    private let refreshPill = SidebarFooterPill(symbol: "arrow.clockwise", tooltip: "Refresh Project Tree")
+    private let auxPill = SidebarFooterPill(title: "Aux", tooltip: L("Show / Hide .aux, .log, and build files"))
+    private let newFilePill = SidebarFooterPill(symbol: "doc.badge.plus", tooltip: L("New File in Project"))
+    private let refreshPill = SidebarFooterPill(symbol: "arrow.clockwise", tooltip: L("Refresh Project Tree"))
 
     public override func loadView() {
         let surface = SidebarSurface(frame: NSRect(x: 0, y: 0, width: 240, height: 700))
@@ -627,7 +642,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         let fileCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("file"))
         fileCol.minWidth = 0
         fileCol.resizingMask = .autoresizingMask
-        fileCol.title = "Project Files"
+        fileCol.title = L("Project Files")
         outlineView.addTableColumn(fileCol)
         outlineView.outlineTableColumn = fileCol
         outlineView.headerView = nil
@@ -656,7 +671,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         let tocCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("section"))
         tocCol.minWidth = 0
         tocCol.resizingMask = .autoresizingMask
-        tocCol.title = "Outline"
+        tocCol.title = L("Outline")
         tocTable.addTableColumn(tocCol)
         tocTable.headerView = nil
         tocTable.rowHeight = 28
@@ -781,7 +796,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         }
         self.projectRootURL = newRoot
         self.rootNodes = nodes
-        fileHeading.title = "  FILES    /    " + String(nodes.count)
+        fileHeading.title =  "  " + L("FILES") + "    /    " + String(nodes.count)
         projectNodes.removeAll(keepingCapacity: true)
         func index(_ children: [ProjectFileNode]) {
             for child in children {
@@ -792,7 +807,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         index(nodes)
         if self.mainTexURL != mainTexURL?.standardizedFileURL { automatic = ProjectMarkers() }
         self.mainTexURL = mainTexURL?.standardizedFileURL
-        projectTitleLabel.stringValue = newRoot?.lastPathComponent ?? "No Manuscript"
+        projectTitleLabel.stringValue = newRoot?.lastPathComponent ?? L("No Manuscript")
         projectTitleLabel.toolTip = newRoot?.path
 
         isRestoringExpansion = true
@@ -836,7 +851,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
 
     public func updateOutline(_ items: [OutlineItem]) {
         self.outlineItems = items
-        outlineHeading.title = "  OUTLINE    /    " + String(items.count)
+        outlineHeading.title =  "  " + L("OUTLINE") + "    /    " + String(items.count)
         tocTable.reloadData()
         view.needsLayout = true
     }
@@ -958,7 +973,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
     private func choices(_ role: ProjectMarker) -> NSMenu {
         let menu = NSMenu()
         if role != .main {
-            let reset = SidebarAction("Detect \(role.rawValue) from Main") { [weak self] in self?.setMarker(role, nil) }
+            let reset = SidebarAction(L("Detect %@ from Main", role.rawValue)) { [weak self] in self?.setMarker(role, nil) }
             reset.state = preferences?.selected(role, main: mainTexURL) == nil ? .on : .off
             menu.addItem(reset)
             menu.addItem(.separator())
@@ -986,28 +1001,28 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         if let node, projectNodes[node.url.standardizedFileURL.path] != nil, let root = projectRootURL,
            node.url.standardizedFileURL.path.hasPrefix(root.path + "/") {
             if !node.isDirectory && node.url.pathExtension.lowercased() == "tex" {
-                menu.addItem(SidebarAction("Set as Main .tex File") { [weak self] in self?.setMarker(.main, node.url) })
+                menu.addItem(SidebarAction(L("Set as Main .tex File")) { [weak self] in self?.setMarker(.main, node.url) })
             }
             if node.isDirectory || node.url.pathExtension.lowercased() == "bib" {
-                menu.addItem(SidebarAction("Set as REF") { [weak self] in self?.setMarker(.reference, node.url) })
+                menu.addItem(SidebarAction(L("Set as REF")) { [weak self] in self?.setMarker(.reference, node.url) })
             }
             if node.isDirectory {
-                menu.addItem(SidebarAction("Set as FIG") { [weak self] in self?.setMarker(.figure, node.url) })
+                menu.addItem(SidebarAction(L("Set as FIG")) { [weak self] in self?.setMarker(.figure, node.url) })
             }
         }
         for role in [ProjectMarker.reference, .figure] {
             if preferences?.selected(role, main: mainTexURL) != nil {
-                menu.addItem(SidebarAction("Reset \(role.rawValue) to Automatic") { [weak self] in self?.setMarker(role, nil) })
+                menu.addItem(SidebarAction(L("Reset %@ to Automatic", role.rawValue)) { [weak self] in self?.setMarker(role, nil) })
             }
         }
         if menu.items.count > 0 { menu.addItem(.separator()) }
-        menu.addItem(SidebarAction("New File Here…") { [weak self] in
+        menu.addItem(SidebarAction(L("New File Here…")) { [weak self] in
             guard let self, let root = self.projectRootURL else { return }
             let folder = node.map { $0.isDirectory ? $0.url : $0.url.deletingLastPathComponent() } ?? root
             self.delegate?.sidebar(self, didRequestNewFileIn: folder)
         })
         if let node {
-            menu.addItem(SidebarAction("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([node.url]) })
+            menu.addItem(SidebarAction(L("Reveal in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([node.url]) })
         }
         return menu
     }
@@ -1058,13 +1073,13 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
     private func setupRail() {
         rail.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(rail)
-        let files = RailButton("folder", "Project files")
+        let files = RailButton("folder", L("Project files"))
         files.onPress = { [weak self] button in
             guard let self else { return }
             if self.projectRootURL == nil { self.delegate?.sidebarDidRequestOpenFolder(self) }
             else { self.show(self.fileMenu(self.rootNodes), beside: button) }
         }
-        let outline = RailButton("list.bullet.indent", "Document outline")
+        let outline = RailButton("list.bullet.indent", L("Document outline"))
         outline.onPress = { [weak self] button in
             guard let self else { return }
             let menu = NSMenu()
@@ -1076,7 +1091,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
                 item.indentationLevel = min(5, max(0, section.level - 1))
                 menu.addItem(item)
             }
-            if menu.items.isEmpty { menu.addItem(withTitle: "No sections", action: nil, keyEquivalent: "") }
+            if menu.items.isEmpty { menu.addItem(withTitle: L("No sections"), action: nil, keyEquivalent: "") }
             self.show(menu, beside: button)
         }
         let rule = NSBox()
@@ -1090,9 +1105,9 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
             railButtons[role] = button
             top.addArrangedSubview(button)
         }
-        let new = RailButton("doc.badge.plus", "New file")
+        let new = RailButton("doc.badge.plus", L("New file"))
         new.onPress = { [weak self] _ in self?.handleNewFile() }
-        let reload = RailButton("arrow.clockwise", "Refresh project")
+        let reload = RailButton("arrow.clockwise", L("Refresh project"))
         reload.onPress = { [weak self] _ in self?.handleRefresh() }
         railAux.onPress = { [weak self] _ in self?.handleAuxToggle() }
         let bottom = NSStackView(views: [railAux,new,reload])
@@ -1119,8 +1134,8 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         for (role, button) in railButtons {
             let nodes = destinations(role)
             let paths = nodes.map { String($0.url.standardizedFileURL.path.dropFirst((projectRootURL?.path.count ?? 0) + 1)) }
-            let description = role.rawValue + " · " + (paths.isEmpty ? "Choose…" : paths.joined(separator: ", "))
-            button.toolTip = description + "\nRight-click to edit"
+            let description = role.rawValue + " · " + (paths.isEmpty ? L("Choose…") : paths.joined(separator: ", "))
+            button.toolTip = description + "\n" + L("Right-click to edit")
             button.setAccessibilityLabel(description)
             button.contentTintColor = nodes.isEmpty ? .secondaryLabelColor : tint(role)
             button.needsDisplay = true
@@ -1136,7 +1151,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
             slim = view.bounds.width < 156
             eyebrowLabel.isHidden = slim
             auxPill.compact = slim
-            modePill.toolTip = slim ? "Files  /  Outline" : nil
+            modePill.toolTip = slim ? L("Files  /  Outline") : nil
             modePill.needsDisplay = true
             outlineView.indentationPerLevel = slim ? 8 : 14
             outlineView.reloadData()
@@ -1191,7 +1206,7 @@ public final class SidebarViewController: NSViewController, NSOutlineViewDataSou
         let isShadowCacheFolder = (node.isDirectory && node.name == "src" && node.url.path.contains("/LumenTex/builds/"))
         let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 
-        cell.textField?.stringValue = isShadowCacheFolder ? "Build Cache (aux/log)" : node.name
+        cell.textField?.stringValue = isShadowCacheFolder ? L("Build Cache (aux/log)") : node.name
         cell.textField?.font = TexTypography.uiFont(sizeDelta: slim ? min(-1, 12 - AppSettings.shared.uiFontSize) : -0.5, weight: marker == nil ? .regular : .semibold)
         cell.textField?.textColor = (FileKind.isBuildArtifact(node.url) || isShadowCacheFolder)
             ? .secondaryLabelColor : NSColor.labelColor.withAlphaComponent(marker == nil ? 0.88 : 1)

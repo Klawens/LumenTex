@@ -135,6 +135,8 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         previewWindow?.close()
     }
 
+    func hidePanel() { panel?.orderOut(nil); previewWindow?.orderOut(nil) }
+
     func shutdown() {
         stop()
         listing?.cancel()
@@ -151,10 +153,10 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     private func canDiscard() -> Bool {
         if remaining.isEmpty { return true }
         let alert = NSAlert()
-        alert.messageText = "Discard the pending suggestions?"
-        alert.informativeText = "Accepted changes stay in the editor."
-        alert.addButton(withTitle:"Keep reviewing")
-        alert.addButton(withTitle:"Discard")
+        alert.messageText = L("Discard the pending suggestions?")
+        alert.informativeText = L("Accepted changes stay in the editor.")
+        alert.addButton(withTitle:L("Keep reviewing"))
+        alert.addButton(withTitle:L("Discard"))
         return alert.runModal() == .alertSecondButtonReturn
     }
 
@@ -174,7 +176,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         draft = nil
         notice = ""
         do {
-            guard let url = sourceURL ?? owner.mainTexURL else { throw ManuscriptError("Open a TeX source first.") }
+            guard let url = sourceURL ?? owner.mainTexURL else { throw ManuscriptError(L("Open a TeX source first.")) }
             draft = try CodexDraft(root:root,main:owner.mainTexURL,active:url,selection:selection,
                                    scope:value,buffers:owner.editorVC.openUnsavedBuffers())
         } catch { notice = error.localizedDescription }
@@ -263,7 +265,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         } else {
             binding = nil
             mode = .resume
-            conversation = "New conversation"
+            conversation = L("New conversation")
         }
         CodexBinding.store(remember ? binding : nil,root:root)
         proposal = nil
@@ -274,10 +276,10 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
 
     private func confirmWhole(_ draft: CodexDraft) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Send \(draft.documents.count) TeX source(s) to Codex?"
-        alert.informativeText = "\(draft.characters) characters including current edits. Only the main source and files reached by literal TeX includes are attached.\n\n" + draft.documents.prefix(10).map(\.path).joined(separator:"\n") + (draft.documents.count > 10 ? "\n…" : "")
-        alert.addButton(withTitle:"Cancel")
-        alert.addButton(withTitle:"Send whole paper")
+        alert.messageText = L("Send %@ TeX source(s) to Codex?", String(draft.documents.count))
+        alert.informativeText = L("%@ characters including edits. Only the main file and directly resolved TeX inputs are included.", String(draft.characters)) + "\n\n" + draft.documents.prefix(10).map(\.path).joined(separator:"\n") + (draft.documents.count > 10 ? "\n…" : "")
+        alert.addButton(withTitle:L("Cancel"))
+        alert.addButton(withTitle:L("Send whole paper"))
         return alert.runModal() == .alertSecondButtonReturn
     }
 
@@ -345,7 +347,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func stop() {
-        if busy || previewing { notice = "Stopped. No new changes applied." }
+        if busy || previewing { notice = L("Stopped. No new changes applied.") }
         if busy, instruction.isEmpty { instruction = exchanges.last?.request ?? "" }
         request?.cancel()
         request = nil
@@ -368,7 +370,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         let ids = all ? Set(next.remaining.map(\.id)) : [item.id]
         do {
             if accept {
-                guard owner.allowsProposal else { throw ManuscriptError("Finish compiling and resolve open dialogs first.") }
+                guard owner.allowsProposal else { throw ManuscriptError(L("Finish compiling and resolve open dialogs first.")) }
                 try next.acknowledgeSaves()
                 try owner.editorVC.applyCodex(next,ids:ids)
                 next.accept(ids)
@@ -376,7 +378,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
             previewWindow?.close()
             index = 0
             proposal = next
-            notice = accept ? "Applied in the editor. Save All (⌥⌘S) writes changes to disk." : "Rejected. The source is unchanged."
+            notice = accept ? L("Applied in the editor. Save All (⌥⌘S) writes changes to disk.") : L("Rejected. The source is unchanged.")
             if next.remaining.isEmpty {
                 if !next.accepted.isEmpty {
                     draft = try next.draft.rebased(on:next)
@@ -394,7 +396,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
 
     func preview() {
         guard !busy, !previewing, let proposal, let owner, let main = proposal.draft.main else {
-            notice = "Select a main TeX file to preview."
+            notice = L("Select a main TeX file to preview.")
             return
         }
         var buffers = owner.editorVC.openUnsavedBuffers().filter { ["tex","ltx"].contains($0.key.pathExtension.lowercased()) }
@@ -433,7 +435,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
                     let win = self.previewWindow ?? NSWindow(contentRect:NSRect(x:0,y:0,width:640,height:730),
                         styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
                     win.isReleasedWhenClosed = false
-                    win.title = "Candidate PDF · Pending edits"
+                    win.title = L("Candidate PDF · Pending edits")
                     win.contentView = pdf
                     win.center()
                     win.makeKeyAndOrderFront(nil)

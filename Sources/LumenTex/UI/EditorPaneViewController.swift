@@ -51,7 +51,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private let tabBarBg = NSView()
     private let tabBarScroll = NSScrollView()
     private let tabStack = NSStackView()
-    public let findBar = FindBarView(supportsReplace: true, placeholder: "Find in file (⌘F)...")
+    public let findBar = FindBarView(supportsReplace: true, placeholder: L("Find in file (⌘F)..."))
     private let editorContainer = NSView()
     private let editorScrollView = NSScrollView()
     private var textStorage: NSTextStorage!
@@ -60,8 +60,8 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private var gutterView: LineNumberGutterView!
     private var gutterWidthConstraint: NSLayoutConstraint!
     private let emptyStateView = NSView()
-    private let emptyTitleLabel = NSTextField(labelWithString: "Open a Manuscript")
-    private let emptySubtitleLabel = NSTextField(labelWithString: "Choose a LaTeX project folder (⌘O) or select a source file from the sidebar.")
+    private let emptyTitleLabel = NSTextField(labelWithString: L("Open a Manuscript"))
+    private let emptySubtitleLabel = NSTextField(labelWithString: L("Choose a LaTeX project folder (⌘O) or select a source file from the sidebar."))
     private var editorTopToFindConstraint: NSLayoutConstraint!
     private var editorTopToTabsConstraint: NSLayoutConstraint!
 
@@ -69,9 +69,9 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private let verticalSplit = NSSplitView()
     private let topContainer = NSView()
     private let logContainer = NSView()
-    private let logModeControl = NSSegmentedControl(labels: ["Issues", "Build Log"], trackingMode: .selectOne, target: nil, action: nil)
-    private let logSummaryLabel = NSTextField(labelWithString: "Ready")
-    private let installMissingBtn = NSButton(title: "Install Missing Package", target: nil, action: nil)
+    private let logModeControl = NSSegmentedControl(labels: [L("Issues"), L("Build Log")], trackingMode: .selectOne, target: nil, action: nil)
+    private let logSummaryLabel = NSTextField(labelWithString: L("Ready"))
+    private let installMissingBtn = NSButton(title: L("Install Missing Package"), target: nil, action: nil)
     private var currentMissingFiles: [String] = []
     private let issuesScroll = NSScrollView()
     private let issuesTable = NSTableView()
@@ -402,7 +402,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         installMissingBtn.isHidden = true
 
         let closeBtn = NSButton()
-        closeBtn.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Hide Log")
+        closeBtn.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L("Hide Log"))
         closeBtn.isBordered = false
         closeBtn.target = self
         closeBtn.action = #selector(hideLogDrawer)
@@ -434,10 +434,10 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         sevCol.title = ""
         sevCol.width = 24
         let locCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("location"))
-        locCol.title = "File : Line"
+        locCol.title = L("File : Line")
         locCol.width = 160
         let msgCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("message"))
-        msgCol.title = "Message"
+        msgCol.title = L("Message")
         msgCol.width = 400
         issuesTable.addTableColumn(sevCol)
         issuesTable.addTableColumn(locCol)
@@ -621,7 +621,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         let panel = NSSavePanel()
         panel.directoryURL = directory
         panel.nameFieldStringValue = "untitled.tex"
-        panel.title = "Create New File"
+        panel.title = L("Create New File")
         panel.beginSheetModal(for: view.window!) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             let template = url.pathExtension.lowercased() == "tex"
@@ -691,11 +691,11 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         let tab = openTabs[index]
         if tab.isDirty {
             let alert = NSAlert()
-            alert.messageText = "Save changes to \"\(tab.url.lastPathComponent)\"?"
-            alert.informativeText = "Your changes will be lost if you close without saving."
-            alert.addButton(withTitle: "Save")
-            alert.addButton(withTitle: "Don't Save")
-            alert.addButton(withTitle: "Cancel")
+            alert.messageText = L("Save changes to “%@”?", tab.url.lastPathComponent)
+            alert.informativeText = L("Your changes will be lost if you close without saving.")
+            alert.addButton(withTitle: L("Save"))
+            alert.addButton(withTitle: L("Don't Save"))
+            alert.addButton(withTitle: L("Cancel"))
             let result = alert.runModal()
             if result == .alertThirdButtonReturn { return }
             if result == .alertFirstButtonReturn {
@@ -735,6 +735,24 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         }
     }
 
+    func refreshLanguage(from old: InterfaceLanguage) {
+        for area in [emptyStateView, logContainer, findBar] { area.refreshLabels(from: old) }
+        rebuildTabBar()
+    }
+
+    func discardDirtyTabs() {
+        for tab in openTabs where tab.isDirty { tab.content = tab.savedContent }
+        if let index = activeTabIndex {
+            isProgrammaticTextChange = true
+            textView.string = openTabs[index].content
+            isProgrammaticTextChange = false
+            textView.undoManager?.removeAllActions()
+            activeTabIndex = nil
+            selectTab(at: index)
+        }
+        rebuildTabBar()
+    }
+
     public func closeAllTabs() {
         openTabs.removeAll()
         activeTabIndex = nil
@@ -771,7 +789,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
                 } else {
                     guard !self.openTabs.contains(where: { $0.url == url.standardizedFileURL }) else {
                         let alert = NSAlert()
-                        alert.messageText = "Close the destination tab before replacing it."
+                        alert.messageText = L("Close the destination tab before replacing it.")
                         alert.runModal()
                         return
                     }
@@ -822,9 +840,9 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             return true
         } catch DocumentWriter.Conflict.changed {
             let alert = NSAlert()
-            alert.messageText = "The file has changed on disk."
-            alert.informativeText = "Your edits are still open. Use Save As to keep a separate copy, or reload the disk version."
-            alert.addButton(withTitle: "OK")
+            alert.messageText = L("The file has changed on disk.")
+            alert.informativeText = L("Your edits are still open. Use Save As to keep a separate copy, or reload the disk version.")
+            alert.addButton(withTitle: L("OK"))
             alert.runModal()
             tab.lastPromptedFingerprint = nil
             return false
@@ -908,10 +926,10 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "\"\(tab.url.lastPathComponent)\" was modified outside LumenTex"
-        alert.informativeText = "This file has unsaved edits in LumenTex and a newer version was saved on disk. Reloading will replace your unsaved changes."
-        alert.addButton(withTitle: "Keep My Changes")
-        alert.addButton(withTitle: "Reload from Disk")
+        alert.messageText = L("%@ changed outside LumenTex", tab.url.lastPathComponent)
+        alert.informativeText = L("This file has unsaved edits in LumenTex and a newer version was saved on disk. Reloading will replace your unsaved changes.")
+        alert.addButton(withTitle: L("Keep My Changes"))
+        alert.addButton(withTitle: L("Reload from Disk"))
 
         alert.beginSheetModal(for: win) { [weak self] response in
             guard let self = self else { return }
@@ -972,7 +990,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
         let closeBtn = NSButton()
         closeBtn.tag = index
-        closeBtn.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Tab")
+        closeBtn.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L("Close Tab"))
         closeBtn.isBordered = false
         closeBtn.controlSize = .mini
         closeBtn.target = self
@@ -1215,7 +1233,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     func clearBuildDiagnostics() {
         resetBuildLogForNewBuild(automatic:true)
-        logSummaryLabel.stringValue = "Ready"
+        logSummaryLabel.stringValue = L("Ready")
         refreshFoldRegionsAndDecorations()
     }
 
@@ -1271,7 +1289,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     @objc private func handleInstallMissingPackages() {
         guard !currentMissingFiles.isEmpty else { return }
         installMissingBtn.isEnabled = false
-        installMissingBtn.title = "Installing via tlmgr..."
+        installMissingBtn.title = L("Installing via tlmgr...")
         delegate?.editorPane(self, didRequestInstallMissingPackages: currentMissingFiles)
     }
 
@@ -1637,10 +1655,10 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     public func promptGoToLine() {
         guard activeTab != nil, let win = view.window else { return }
         let alert = NSAlert()
-        alert.messageText = "Go to Line"
-        alert.informativeText = "Enter a line number:"
-        alert.addButton(withTitle: "Go")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L("Go to Line")
+        alert.informativeText = L("Enter a line number:")
+        alert.addButton(withTitle: L("Go"))
+        alert.addButton(withTitle: L("Cancel"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 160, height: 24))
         field.stringValue = "\(textView.currentLineNumber())"
         alert.accessoryView = field

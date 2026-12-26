@@ -326,7 +326,7 @@ public final class AppearancePopoverController: NSViewController {
     private let autoButton = NSButton()
     private let editorFontPopup = NSPopUpButton()
     private let editorSizeLabel = NSTextField(labelWithString: "")
-    private let uiStyleControl = NSSegmentedControl(labels: ["Editorial Serif", "Apple Sans"], trackingMode: .selectOne, target: nil, action: nil)
+    private let uiStyleControl = NSSegmentedControl(labels: [L("Editorial Serif"), L("Apple Sans")], trackingMode: .selectOne, target: nil, action: nil)
     private let uiSizeLabel = NSTextField(labelWithString: "")
     private var cards: [ThemePreviewCardView] = []
 
@@ -364,11 +364,11 @@ public final class AppearancePopoverController: NSViewController {
         ])
 
         // 1. Nature + Apple Editorial Masthead
-        let title = NSTextField(labelWithString: "Editorial Studio")
+        let title = NSTextField(labelWithString: L("Editorial Studio"))
         title.font = TexTypography.systemSerif(size: 17, weight: .bold)
         title.textColor = .labelColor
 
-        let subtitle = NSTextField(labelWithString: "THEMES & TYPOGRAPHY")
+        let subtitle = NSTextField(labelWithString: L("THEMES & TYPOGRAPHY"))
         subtitle.font = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
         subtitle.textColor = .tertiaryLabelColor
 
@@ -377,7 +377,7 @@ public final class AppearancePopoverController: NSViewController {
         titleCol.alignment = .leading
         titleCol.spacing = 1
 
-        autoButton.title = "Auto (macOS)"
+        autoButton.title = L("Auto (macOS)")
         autoButton.setButtonType(.pushOnPushOff)
         autoButton.bezelStyle = .rounded
         autoButton.controlSize = .small
@@ -401,13 +401,13 @@ public final class AppearancePopoverController: NSViewController {
         crimsonRule.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
         // 2. Light Editions Gallery (2x2)
-        root.addArrangedSubview(sectionLabel("LIGHT EDITIONS"))
+        root.addArrangedSubview(sectionLabel(L("LIGHT EDITIONS")))
         let lightGrid = makeCardGrid(EditorThemeID.lightThemes)
         root.addArrangedSubview(lightGrid)
         lightGrid.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
         // 3. Dark Editions Gallery (2x2)
-        root.addArrangedSubview(sectionLabel("DARK EDITIONS"))
+        root.addArrangedSubview(sectionLabel(L("DARK EDITIONS")))
         let darkGrid = makeCardGrid(EditorThemeID.darkThemes)
         root.addArrangedSubview(darkGrid)
         darkGrid.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
@@ -436,7 +436,7 @@ public final class AppearancePopoverController: NSViewController {
         ])
 
         // Manuscript font row
-        let edLabel = NSTextField(labelWithString: "Manuscript")
+        let edLabel = NSTextField(labelWithString: L("Manuscript"))
         edLabel.font = TexTypography.systemSerif(size: 12, weight: .semibold)
         edLabel.widthAnchor.constraint(equalToConstant: 74).isActive = true
 
@@ -462,7 +462,7 @@ public final class AppearancePopoverController: NSViewController {
         innerSep.widthAnchor.constraint(equalTo: typoStack.widthAnchor).isActive = true
 
         // Interface font row
-        let uiLabel = NSTextField(labelWithString: "Interface")
+        let uiLabel = NSTextField(labelWithString: L("Interface"))
         uiLabel.font = TexTypography.systemSerif(size: 12, weight: .semibold)
         uiLabel.widthAnchor.constraint(equalToConstant: 74).isActive = true
 
@@ -483,9 +483,9 @@ public final class AppearancePopoverController: NSViewController {
         typoCard.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
         // 5. Clean Utility Footer
-        let syncBtn = makeFooterButton("Sync PDF", symbol: "arrow.right.doc.on.clipboard", action: #selector(handleJumpToPDF))
-        let logBtn = makeFooterButton("Build Log", symbol: "exclamationmark.bubble", action: #selector(handleToggleLog))
-        let prefsBtn = makeFooterButton("Settings…", symbol: "gearshape", action: #selector(handleOpenSettings))
+        let syncBtn = makeFooterButton(L("Sync PDF"), symbol: "arrow.right.doc.on.clipboard", action: #selector(handleJumpToPDF))
+        let logBtn = makeFooterButton(L("Build Log"), symbol: "exclamationmark.bubble", action: #selector(handleToggleLog))
+        let prefsBtn = makeFooterButton(L("Settings…"), symbol: "gearshape", action: #selector(handleOpenSettings))
 
         let footer = NSStackView(views: [syncBtn, logBtn, prefsBtn])
         footer.orientation = .horizontal

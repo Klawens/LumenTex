@@ -1,0 +1,23 @@
+[Unit]
+Description=LumenTex anonymous online counts
+
+[Service]
+WorkingDirectory=%h/.local/share/lumentex-presence
+ExecStart=/usr/bin/python3 -I -B presence.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/.local/share/lumentex-presence
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryMax=160M
+CPUQuota=30%
+LimitNOFILE=512
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -20,22 +20,22 @@ struct ManuscriptView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Picker("Manuscript", selection: $model.page) {
+                Picker(L("Manuscript"), selection: $model.page) {
                     ForEach(ManuscriptPage.allCases, id: \.self) { mode in
-                        Text(mode == .review ? "Review (\(model.changes.count))" : mode.rawValue).tag(mode)
+                        Text(mode == .review ? L("Review") + " (\(model.changes.count))" : L(mode.rawValue)).tag(mode)
                     }
                 }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 650)
                 Spacer()
                 if model.busy { ProgressView().controlSize(.small) }
-                Button("Milestone…") { model.milestone() }.disabled(model.busy)
+                Button(L("Milestone…")) { model.milestone() }.disabled(model.busy)
                 Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                    .help("Refresh from disk").disabled(model.busy)
+                    .help(L("Refresh from disk")).disabled(model.busy)
             }.padding(14)
             Divider()
             Group {
                 if model.current == nil {
-                    ContentUnavailableView("Local history", systemImage: "clock.arrow.circlepath",
-                                           description: Text(model.busy ? "Reading the saved project…" : "Refresh to retry."))
+                    ContentUnavailableView(L("Local history"), systemImage: "clock.arrow.circlepath",
+                                           description: Text(model.busy ? L("Reading the saved project…") : L("Refresh to retry.")))
                 } else {
                     switch model.page {
                     case .review: ReviewView(model: model)
@@ -51,11 +51,11 @@ struct ManuscriptView: View {
             Divider()
             HStack {
                 Image(systemName: model.message.isEmpty ? "doc.text" : "exclamationmark.triangle")
-                Text(!model.message.isEmpty ? model.message : model.stale ? "Project updated. Refresh to see the latest saved files." :
+                Text(!model.message.isEmpty ? model.message : model.stale ? L("Project updated. Refresh to see the latest saved files.") :
                     "Saved files only   ·   \(model.versions.count) versions   ·   \(model.current?.main ?? model.project)")
                     .lineLimit(3).textSelection(.enabled)
                 Spacer()
-                if model.stale { Button("Refresh") { model.refresh() }.disabled(model.busy) }
+                if model.stale { Button(L("Refresh")) { model.refresh() }.disabled(model.busy) }
             }.font(.callout).foregroundStyle(model.message.isEmpty ? Color.secondary : Color.orange)
                 .padding(.horizontal, 16).padding(.vertical, 9)
         }
@@ -99,14 +99,14 @@ private struct ReviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Changes since review").font(.heading)
+                Text(L("Changes since review")).font(.heading)
                 Spacer()
-                Toggle("Numbers only", isOn: $numbersOnly)
-                Button("Accept all") { model.accept(nil) }.disabled(model.changes.isEmpty || numbersOnly)
+                Toggle(L("Numbers only"), isOn: $numbersOnly)
+                Button(L("Accept all")) { model.accept(nil) }.disabled(model.changes.isEmpty || numbersOnly)
             }.padding(14)
             Divider()
             SplitList(rows: model.changes.filter { !numbersOnly || $0.numberChange != nil },
-                      empty: numbersOnly ? "No changed numbers" : "All saved changes reviewed",
+                      empty: numbersOnly ? L("No changed numbers") : L("All saved changes reviewed"),
                       title: { $0.path }, subtitle: { "\($0.category) · Line \($0.line)" + ($0.numberChange == nil ? "" : " · Numbers") }) { item in
                 ChangeDetail(model: model, change: item)
             }
@@ -130,7 +130,7 @@ private struct ChangeDetail: View {
                 do {
                     let data = try model.history.data(hash)
                     if ManuscriptHistory.isText(change.path) {
-                        sources[i] = String(data: data, encoding: .utf8) ?? "Non-UTF-8 file"
+                        sources[i] = String(data: data, encoding: .utf8) ?? L("Non-UTF-8 file")
                     } else {
                         images[i] = NSImage(data: data)
                         if images[i] == nil { sources[i] = "\(data.count) bytes" }
@@ -193,31 +193,31 @@ private struct ChangeDetail: View {
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(0...1, id: \.self) { i in
                             VStack(alignment: .leading, spacing: 12) {
-                                Text(i == 0 ? (historical ? "Historical" : "Reviewed") + " · \(change.originalLine)" : "On disk · \(change.line)").font(.headline)
+                                Text(i == 0 ? (historical ? L("Historical") : L("Reviewed")) + " · \(change.originalLine)" : "On disk · \(change.line)").font(.headline)
                                 if let image = images[i] { Image(nsImage: image).resizable().scaledToFit().background(Color.white) }
                                 if !sources[i].isEmpty {
                                     Text(highlighted(i)).font(.manuscript).lineSpacing(4).textSelection(.enabled)
-                                    if sources[i].count > 30000 { Text("Preview limited to 30,000 characters.").font(.caption) }
+                                    if sources[i].count > 30000 { Text(L("Preview limited to 30,000 characters.")).font(.caption) }
                                 } else if images[i] == nil { Text("—").foregroundStyle(.secondary) }
                             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
                         }
                     }
-                    if change.category == "Equation" {
-                        Button("Render first equation on each side") { renderMath() }
-                        if mathError { Text("Use PDF comparison for partial equations or custom macros.").font(.caption) }
+                    if change.category == L("Equation") {
+                        Button(L("Render first equation on each side")) { renderMath() }
+                        if mathError { Text(L("Use PDF comparison for partial equations or custom macros.")).font(.caption) }
                     }
                 }
             }
             HStack {
-                Button("Locate") { model.locate(change.path, change.line, sync: change.path.hasSuffix(".tex")) }
+                Button(L("Locate")) { model.locate(change.path, change.line, sync: change.path.hasSuffix(".tex")) }
                     .disabled(change.newHash == nil)
                 Spacer()
                 if historical {
-                    Button("Restore this change…") { model.reject(change, historical: true) }
+                    Button(L("Restore this change…")) { model.reject(change, historical: true) }
                 } else {
-                    Button(change.oldHash == nil ? "Move to Trash…" : "Reject…") { model.reject(change) }
-                    Button("Accept") { model.accept(change) }.buttonStyle(.borderedProminent)
+                    Button(change.oldHash == nil ? L("Move to Trash…") : L("Reject…")) { model.reject(change) }
+                    Button(L("Accept")) { model.accept(change) }.buttonStyle(.borderedProminent)
                 }
             }
         }.padding(18).onAppear(perform: load)
@@ -231,7 +231,7 @@ private func versionTitle(_ v: ManuscriptVersion) -> String {
 private struct HistoryView: View {
     @ObservedObject var model: ManuscriptSession
     var body: some View {
-        SplitList(rows: model.versions, empty: "No saved versions", title: { ($0.milestone ? "★  " : "") + $0.title },
+        SplitList(rows: model.versions, empty: L("No saved versions"), title: { ($0.milestone ? "★  " : "") + $0.title },
                   subtitle: { $0.date.formatted(date: .abbreviated, time: .standard) + " · \($0.files.count) files" }) { revision in
             VersionDetail(model: model, version: revision)
         }
@@ -251,7 +251,7 @@ private struct VersionDetail: View {
             Text(version.title).font(.heading)
             Text("\(version.engine) · \(version.main ?? "No main file") · \(version.build ? "Build inputs and output" : "Saved files on disk")")
                 .foregroundStyle(.secondary)
-            Picker("File", selection: Binding(get: { path }, set: { selection = $0 })) {
+            Picker(L("File"), selection: Binding(get: { path }, set: { selection = $0 })) {
                 ForEach(version.files.keys.sorted(), id: \.self) { Text($0).tag($0) }
             }
             Group {
@@ -261,18 +261,18 @@ private struct VersionDetail: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack {
                 if ManuscriptHistory.isText(path), version.files[path] != model.current?.files[path], model.current?.files[path] != nil {
-                    Button("Compare with disk…") { showEdits = true }
+                    Button(L("Compare with disk…")) { showEdits = true }
                 }
-                Button("Restore file…") { model.restore(version, paths: [path]) }
+                Button(L("Restore file…")) { model.restore(version, paths: [path]) }
                     .disabled(version.files[path] == nil || version.files[path] == model.current?.files[path])
                 Spacer()
-                Button("Restore inputs…") { model.restore(version, paths: version.inputs.keys.sorted()) }
+                Button(L("Restore inputs…")) { model.restore(version, paths: version.inputs.keys.sorted()) }
             }
         }.padding(18).sheet(isPresented: $showEdits) {
             HistoryDiff(model: model, version: version, path: path)
         }.task(id: path) {
             bytes = nil
-            guard let hash = version.files[path] else { error = "Select a saved file."; return }
+            guard let hash = version.files[path] else { error = L("Select a saved file."); return }
             do { bytes = try model.history.data(hash) } catch { self.error = error.localizedDescription }
         }
     }
@@ -333,26 +333,26 @@ private struct ComparisonView: View {
     var body: some View {
         VStack(spacing: 14) {
             if copies.count < 2 {
-                ContentUnavailableView("Two PDF versions needed", systemImage: "doc.on.doc",
-                                       description: Text("Build the same manuscript after a visible edit to compare pages."))
+                ContentUnavailableView(L("Two PDF versions needed"), systemImage: "doc.on.doc",
+                                       description: Text(L("Build the same manuscript after a visible edit to compare pages.")))
             } else {
                 HStack {
                     ForEach(0...1, id: \.self) { i in
-                        Picker(i == 0 ? "Earlier" : "Later", selection: i == 0 ? $first : $second) {
+                        Picker(i == 0 ? L("Earlier") : L("Later version"), selection: i == 0 ? $first : $second) {
                             ForEach(copies) { version in Text(versionTitle(version)).tag(version.pdf ?? "") }
                         }.frame(maxWidth: .infinity)
                     }
                 }
-                if model.comparing { ProgressView("Comparing pages…").frame(maxHeight: .infinity) }
+                if model.comparing { ProgressView(L("Comparing pages…")).frame(maxHeight: .infinity) }
                 else if let (a,b,changes) = model.comparison {
                     let limit = max(a.pageCount,b.pageCount)
                     HStack {
-                        if changes.isEmpty { Text("No visible changes detected") }
+                        if changes.isEmpty { Text(L("No visible changes detected")) }
                         else {
                             Menu("\(changes.count) changed pages") {
                                 ForEach(changes, id: \.self) { n in Button("Page \(n)") { page = n } }
                             }.fixedSize()
-                            Button("Next change") { page = changes.first(where: { $0 > page }) ?? changes[0] }
+                            Button(L("Next change")) { page = changes.first(where: { $0 > page }) ?? changes[0] }
                         }
                         Spacer()
                         Stepper("Page \(page) of \(limit)", value: $page, in: 1...max(1,limit))
@@ -361,7 +361,7 @@ private struct ComparisonView: View {
                         ForEach([a,b].indices, id: \.self) { i in
                             let doc = [a,b][i]
                             if page <= doc.pageCount { PageView(document: doc, page: page).frame(maxWidth: .infinity) }
-                            else { Text("Page absent").frame(maxWidth: .infinity) }
+                            else { Text(L("Page absent")).frame(maxWidth: .infinity) }
                         }
                     }
                 } else { Text(model.pdfError).frame(maxHeight: .infinity) }
@@ -408,14 +408,14 @@ private struct ReferencesView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("Search \(refs.count) references", text: $query).textFieldStyle(.roundedBorder)
-                Picker("Show", selection: $filter) {
-                    ForEach(["All","Cited","Unused","Missing","Duplicates","Incomplete"], id:\.self) { Text($0) }
+                TextField(L("Search") + " (\(refs.count))", text: $query).textFieldStyle(.roundedBorder)
+                Picker(L("Show"), selection: $filter) {
+                    ForEach(["All","Cited","Unused","Missing","Duplicates","Incomplete"], id:\.self) { Text(L($0)).tag($0) }
                 }.labelsHidden().frame(width: 145)
-                Button("Import DOI…") { showImport = true }
+                Button(L("Import DOI…")) { showImport = true }
             }.padding(14)
             Divider()
-            SplitList(rows: matches, empty: "No matching references", title: { $0.key },
+            SplitList(rows: matches, empty: L("No matching references"), title: { $0.key },
                       subtitle: { "\($0.uses.count) uses · " + ($0.flags.isEmpty ? $0.title : $0.flags.joined(separator: " · ")) }) { item in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -423,13 +423,13 @@ private struct ReferencesView: View {
                         Text([item.author,item.venue,item.year,item.doi].filter { !$0.isEmpty }.joined(separator: " · ")).textSelection(.enabled)
                         if !item.flags.isEmpty { Text(item.flags.joined(separator: " · ")).foregroundStyle(.orange) }
                         HStack {
-                            Button("Copy citation") {
+                            Button(L("Copy citation")) {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString("\\cite{\(item.key)}", forType: .string)
                             }
-                            Button("Rename key…") { model.rename(item) }.disabled(item.definitions.count != 1)
+                            Button(L("Rename key…")) { model.rename(item) }.disabled(item.definitions.count != 1)
                         }
-                        Text("Definitions").font(.headline)
+                        Text(L("Definitions")).font(.headline)
                         Locations(model: model, places: item.definitions)
                         Text("Citation contexts (\(item.uses.count))").font(.headline)
                         Locations(model: model, places: item.uses)
@@ -451,22 +451,22 @@ private struct DOIImport: View {
     private var options: [String] { model.current?.files.keys.filter { $0.lowercased().hasSuffix(".bib") }.sorted() ?? [] }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Import a reference").font(.heading)
-            Text("Lookup sends only the DOI to Crossref. You can also paste a BibTeX entry below.").foregroundStyle(.secondary)
+            Text(L("Import a reference")).font(.heading)
+            Text(L("Lookup sends only the DOI to Crossref. You can also paste a BibTeX entry below.")).foregroundStyle(.secondary)
             HStack {
                 TextField("10.…", text: $input)
-                Button(loading ? "Looking up…" : "Look up DOI") {
+                Button(loading ? L("Looking up…") : L("Look up DOI")) {
                     Task { await lookup() }
                 }.disabled(loading || input.isEmpty)
             }
             TextEditor(text: $entry).font(.system(.body, design: .monospaced)).frame(height: 190)
-            if options.isEmpty { Text("Add a .bib file to this project first.") }
-            else { Picker("Append to", selection: $bib) { ForEach(options, id:\.self) { Text($0) } } }
+            if options.isEmpty { Text(L("Add a .bib file to this project first.")) }
+            else { Picker(L("Append to"), selection: $bib) { ForEach(options, id:\.self) { Text($0) } } }
             if !error.isEmpty { Text(error).foregroundStyle(.orange) }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
-                Button("Add reference") {
+                Button(L("Cancel")) { dismiss() }
+                Button(L("Add reference")) {
                     do { try model.addEntry(entry, to: bib); dismiss() }
                     catch { self.error = error.localizedDescription }
                 }.disabled(bib.isEmpty || entry.isEmpty || loading)
@@ -478,7 +478,7 @@ private struct DOIImport: View {
         guard doi.range(of: #"^10\.\d{4,9}/[^\s]+$"#, options: .regularExpression) != nil,
               let escaped = doi.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let url = URL(string: "https://api.crossref.org/works/\(escaped)/transform/application/x-bibtex")
-        else { error = "Enter a valid DOI."; return }
+        else { error = L("Enter a valid DOI."); return }
         loading = true
         error = ""
         defer { loading = false }
@@ -507,22 +507,22 @@ private struct InspectorView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Picker("Checks", selection: $mode) {
-                    Text("Checks (\(model.inspector?.issues.count ?? 0))").tag(0)
-                    Text("Numbers (\(model.inspector?.numbers.count ?? 0))").tag(1)
+                Picker(L("Checks"), selection: $mode) {
+                    Text(L("Checks") + " (\(model.inspector?.issues.count ?? 0))").tag(0)
+                    Text(L("Numbers") + " (\(model.inspector?.numbers.count ?? 0))").tag(1)
                     Text("PDF").tag(2)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 320)
-                TextField("Filter findings", text: $query).textFieldStyle(.roundedBorder)
+                TextField(L("Filter findings"), text: $query).textFieldStyle(.roundedBorder)
             }.padding(14)
             Divider()
-            SplitList(rows: items, empty: mode == 2 ? pdfStatus : (numeric ? "No recognized metrics or sample counts" : "No matching issues"),
-                      title: { $0.title }, subtitle: { $0.group == "PDF" ? "Page resources" : $0.group + " · \($0.places.count) locations" }) { item in
+            SplitList(rows: items, empty: mode == 2 ? pdfStatus : (numeric ? L("No recognized metrics or sample counts") : L("No matching issues")),
+                      title: { $0.title }, subtitle: { $0.group == "PDF" ? L("Page resources") : $0.group + " · \($0.places.count) locations" }) { item in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(item.title).font(.heading).textSelection(.enabled)
-                        Text(mode == 2 ? "From the saved PDF. Pixel dimensions describe image resources, not their printed size." : numeric ? "Check that these values refer to the same experiment, metric and split before comparing them." :
-                                item.group == "Layout" ? "From the last build log. Recompile to check the current layout." :
-                                "Project-wide scan of saved sources. Check macros and inactive files before editing.")
+                        Text(mode == 2 ? L("From the saved PDF. Pixel dimensions describe image resources, not their printed size.") : numeric ? L("Check that these values refer to the same experiment, metric and split before comparing them.") :
+                                item.group == "Layout" ? L("From the last build log. Recompile to check the current layout.") :
+                                L("Project-wide scan of saved sources. Check macros and inactive files before editing."))
                             .foregroundStyle(.secondary)
                         Locations(model: model, places: item.places)
                     }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
@@ -532,12 +532,12 @@ private struct InspectorView: View {
         .task(id: mode == 2 ? model.current?.pdf : nil) {
             guard mode == 2 else { return }
             pages = []
-            guard let hash = model.current?.pdf else { pdfStatus = "Compile the manuscript first"; return }
-            pdfStatus = "Inspecting PDF resources…"
+            guard let hash = model.current?.pdf else { pdfStatus = L("Compile the manuscript first"); return }
+            pdfStatus = L("Inspecting PDF resources…")
             let archive = model.history
             do {
                 let result = try await Task.detached { try PDFInspection.pages(archive.data(hash)) }.value
-                if !Task.isCancelled { pages = result; pdfStatus = "No matching pages" }
+                if !Task.isCancelled { pages = result; pdfStatus = L("No matching pages") }
             } catch { pdfStatus = error.localizedDescription }
         }
     }
@@ -556,11 +556,11 @@ private struct HistoryDiff: View {
             HStack {
                 Text(versionTitle(version)).font(.heading)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L("Done")) { dismiss() }.keyboardShortcut(.cancelAction)
             }.padding(12)
             Divider()
             if let edits {
-                SplitList(rows: edits, empty: "This file matches the historical version",
+                SplitList(rows: edits, empty: L("This file matches the historical version"),
                           title: { "Line \($0.line) · \($0.category)" },
                           subtitle: { String($0.edited.prefix(60)) }) { item in
                     ChangeDetail(model: model, change: item, historical: true)

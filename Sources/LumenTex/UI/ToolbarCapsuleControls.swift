@@ -244,7 +244,7 @@ public final class EditorialCompileCapsule: NSControl {
         super.init(frame: NSRect(x: 0, y: 0, width: 92, height: 26))
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
-        toolTip = "Compile Manuscript (⌘B)"
+        toolTip = L("Compile Manuscript (⌘B)")
     }
 
     @available(*, unavailable)
@@ -310,7 +310,7 @@ public final class EditorialCompileCapsule: NSControl {
 
         // Crisp icon + editorial serif label
         let symbol = isCompiling ? "stop.fill" : "play.fill"
-        let title = (isCompiling ? "Stop" : "Compile") as NSString
+        let title = (isCompiling ? L("Stop") : L("Compile")) as NSString
         let font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,

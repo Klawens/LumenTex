@@ -523,11 +523,11 @@ public final class ShadowBuildEngine {
         let summary: String
         if succeeded {
             summary = warnCount > 0
-                ? String(format: "Built in %.1fs (%d warning%@)", elapsed, warnCount, warnCount == 1 ? "" : "s")
-                : String(format: "Built in %.1fs", elapsed)
+                ? String(format: L("Built in %.1fs (%d warning%@)"), elapsed, warnCount, warnCount == 1 ? "" : "s")
+                : String(format: L("Built in %.1fs"), elapsed)
 
         } else {
-            summary = errCount == 0 ? "Build failed — see build log" : String(format: "Build failed (%d error%@)", errCount, errCount == 1 ? "" : "s")
+            summary = errCount == 0 ? L("Build failed — see build log") : String(format: L("Build failed (%d error%@)"), errCount, errCount == 1 ? "" : "s")
         }
 
         appendLog("\n=== \(summary) ===\n")

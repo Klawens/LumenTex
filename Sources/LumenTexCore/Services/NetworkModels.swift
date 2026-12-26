@@ -1,0 +1,71 @@
+import Foundation
+import CryptoKit
+
+public enum Distribution {
+    public static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.0"
+    public static let releases = URL(string: "https://github.com/Klawens/LumenTex/releases/latest")!
+    public static let metadata = URL(string: "https://api.github.com/repos/Klawens/LumenTex/releases/latest")!
+    public static let interval: TimeInterval = 3600
+
+    public static func components(_ version: String) -> [Int]? {
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+        let values = parts.compactMap { Int($0) }
+        guard values.count == 3, values.allSatisfy({ (0...9999).contains($0) }),
+              values.map(String.init).joined(separator: ".") == version else { return nil }
+        return values
+    }
+
+    public static func hash(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public struct Update {
+        public let version: String
+        public let download: URL?
+        public let digest: String?
+        public let size: Int
+        public func verify(_ data: Data) -> Bool {
+            data.count == size && digest == "sha256:" + Distribution.hash(data)
+        }
+    }
+
+    public static func check(_ data: Data, current: String = version) throws -> Update? {
+        struct Release: Decodable {
+            struct Asset: Decodable {
+                let name: String
+                let browser_download_url: String
+                let digest: String?
+                let size: Int
+            }
+            let tag_name: String
+            let draft: Bool
+            let prerelease: Bool
+            let assets: [Asset]
+        }
+        let r = try JSONDecoder().decode(Release.self, from: data)
+        let tag = r.tag_name
+        let next = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        guard let v = components(next), let old = components(current) else { throw URLError(.cannotParseResponse) }
+        guard !r.draft, !r.prerelease, old.lexicographicallyPrecedes(v) else { return nil }
+        let name = "LumenTex-\(next)-macOS-arm64.zip"
+        let url = "https://github.com/Klawens/LumenTex/releases/download/\(tag)/\(name)"
+        guard let asset = r.assets.first(where: { $0.name == name && $0.browser_download_url == url }),
+              (1...64_000_000).contains(asset.size),
+              let digest = asset.digest, digest.range(of: "^sha256:[0-9a-f]{64}$", options: .regularExpression) != nil
+        else { return Update(version: next, download: nil, digest: nil, size: 0) }
+        return Update(version: next, download: URL(string: url), digest: digest, size: asset.size)
+    }
+}
+
+public struct OnlineCounts: Decodable {
+    public let total: Int
+    public let versions: [String:Int]
+
+    public static func parse(_ data: Data) throws -> OnlineCounts {
+        let value = try JSONDecoder().decode(Self.self, from: data)
+        guard value.versions.count <= 128, (0...50000).contains(value.total),
+              value.versions.allSatisfy({ Distribution.components($0.key) != nil && (1...50000).contains($0.value) }),
+              value.versions.values.reduce(0,+) == value.total else { throw URLError(.badServerResponse) }
+        return value
+    }
+}

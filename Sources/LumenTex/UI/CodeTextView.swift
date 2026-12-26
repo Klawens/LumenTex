@@ -558,7 +558,7 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
 
             var insertAt = 0
             if guesses.isEmpty {
-                let none = NSMenuItem(title: "No Spelling Suggestions", action: nil, keyEquivalent: "")
+                let none = NSMenuItem(title: L("No Spelling Suggestions"), action: nil, keyEquivalent: "")
                 none.isEnabled = false
                 baseMenu.insertItem(none, at: insertAt)
                 insertAt += 1
@@ -588,7 +588,7 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
             baseMenu.insertItem(NSMenuItem.separator(), at: insertAt)
         }
 
-        let codex = NSMenuItem(title: "Ask Codex…", action: #selector(requestCodex), keyEquivalent: "k")
+        let codex = NSMenuItem(title: L("Ask Codex…"), action: #selector(requestCodex), keyEquivalent: "k")
         codex.target = self
         baseMenu.insertItem(.separator(), at: 0)
         baseMenu.insertItem(codex, at: 0)

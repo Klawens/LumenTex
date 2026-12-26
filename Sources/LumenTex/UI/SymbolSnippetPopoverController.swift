@@ -1,3 +1,4 @@
+import LumenTexCore
 import AppKit
 
 public final class SymbolSnippetPopoverController: NSViewController {
@@ -81,7 +82,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
 
     private let snippets: [SnippetEntry] = [
         .init(
-            title: "Figure",
+            title: L("Figure"),
             subtitle: "Centered figure with caption & label",
             body: """
             \\begin{figure}[htbp]
@@ -94,7 +95,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
             cursorBack: 0
         ),
         .init(
-            title: "Table (booktabs)",
+            title: L("Table (booktabs)"),
             subtitle: "Publication-grade 3-column table",
             body: """
             \\begin{table}[htbp]
@@ -114,7 +115,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
             cursorBack: 0
         ),
         .init(
-            title: "Equation",
+            title: L("Equation"),
             subtitle: "Numbered equation environment",
             body: """
             \\begin{equation}
@@ -125,7 +126,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
             cursorBack: 0
         ),
         .init(
-            title: "Align (Multi-line Math)",
+            title: L("Align (Multi-line Math)"),
             subtitle: "Aligned multi-line derivation",
             body: """
             \\begin{align}
@@ -136,7 +137,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
             cursorBack: 0
         ),
         .init(
-            title: "Two-Column Subfigures",
+            title: L("Two-Column Subfigures"),
             subtitle: "Side-by-side figures (subcaption)",
             body: """
             \\begin{figure}[htbp]
@@ -161,7 +162,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
             cursorBack: 0
         ),
         .init(
-            title: "Itemize (Bullet List)",
+            title: L("Itemize (Bullet List)"),
             subtitle: "Unordered list",
             body: """
             \\begin{itemize}
@@ -172,7 +173,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
             cursorBack: 0
         ),
         .init(
-            title: "Matrix (bmatrix)",
+            title: L("Matrix (bmatrix)"),
             subtitle: "2×2 bracketed matrix",
             body: """
             \\begin{bmatrix}
@@ -183,7 +184,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
             cursorBack: 0
         ),
         .init(
-            title: "Theorem & Proof",
+            title: L("Theorem & Proof"),
             subtitle: "amsthm theorem + proof block",
             body: """
             \\begin{theorem}
@@ -198,7 +199,7 @@ public final class SymbolSnippetPopoverController: NSViewController {
         )
     ]
 
-    private let tabControl = NSSegmentedControl(labels: ["Greek", "Math", "Snippets"], trackingMode: .selectOne, target: nil, action: nil)
+    private let tabControl = NSSegmentedControl(labels: [L("Greek"), L("Math"), L("Snippets")], trackingMode: .selectOne, target: nil, action: nil)
     private let scrollView = NSScrollView()
     private let contentHost = NSView()
 

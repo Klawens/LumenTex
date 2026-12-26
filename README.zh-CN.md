@@ -2,10 +2,11 @@
   <img src="docs/images/icon.png" alt="" width="100">
 </p>
 <h1 align="center">LumenTex</h1>
-<p align="center"><strong>为论文写作与修订设计的 macOS 原生 LaTeX 编辑器</strong></p>
+<p align="center"><strong>为科研写作、审阅和投稿准备设计的 LaTeX 编辑器</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.2.0/LumenTex-2.2.0-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.2.0">2.2.0 更新说明</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.0/LumenTex-2.3.0-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.0/LumenTex-2.3.0-Windows-x64.zip"><strong>Windows x64 试用版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.0">2.3.0 更新说明</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp; · &nbsp;
   <a href="README.md">English</a>
 </p>
@@ -18,7 +19,9 @@
 
 读 PDF 时发现一句话需要改？按住 **⌘ 点击那句话**，光标就会跳到对应源码。改完按 **⌘J**，再看它落在版面的什么位置。你还可以在右侧打开原图，悬停预览公式，或从引用跳到文献定义。
 
-**2.2.0 更新**　优化长文档输入、光标移动、章节大纲和折叠。关闭后台标签页时保留当前文档与阅读位置。修复了 Windows 换行、文末折叠、多文件字数统计和一类 Biber 启动错误。[查看性能实测与测试方法](docs/performance.md)
+**2.3.0 更新**　点击左下角地球切换中、英、日、韩、德五种界面语言。点击分栏间的链条，让源码和 PDF 按阅读进度双向滚动。底栏显示各版本的活跃会话，点击可查看或关闭统计。应用启动及每小时检查更新，也可手动检查。关窗时询问是否保存，默认保留应用。
+
+**平台说明**　下文截图和快捷键来自 macOS。Windows 为独立的 Qt 移植版，尚未在 Windows 运行验证。请完整解压后运行 LumenTex.exe，用项目副本试用。字体、快捷键、审阅粒度、PDF 检查和安装更新方式存在差异。[平台差异与隐私](docs/guide.md#version-230)
 
 ## 开始写第一篇论文
 

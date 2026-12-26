@@ -47,11 +47,11 @@ public final class PreviewPaneViewController: NSViewController {
     private let tabStack = NSStackView()
 
     // PDF Search bar (⌘F)
-    public let findBar = FindBarView(supportsReplace: false, placeholder: "Find in PDF (⌘F)...")
+    public let findBar = FindBarView(supportsReplace: false, placeholder: L("Find in PDF (⌘F)..."))
 
     // PDF Controls bar
     private let controlsBar = NSView()
-    private let pageLabel = NSTextField(labelWithString: "No PDF")
+    private let pageLabel = NSTextField(labelWithString: L("No PDF"))
     private let zoomLabel = NSTextField(labelWithString: "100%")
     private let prevPageBtn = NSButton()
     private let nextPageBtn = NSButton()
@@ -59,7 +59,7 @@ public final class PreviewPaneViewController: NSViewController {
     private let zoomInBtn = NSButton()
     private let fitWidthBtn = NSButton()
     private let searchToggleBtn = NSButton()
-    private let syncHintLabel = NSTextField(labelWithString: "⌘-Click → Source")
+    private let syncHintLabel = NSTextField(labelWithString: L("⌘-Click → Source"))
 
     // Content viewers
     private let contentContainer = NSView()
@@ -68,8 +68,8 @@ public final class PreviewPaneViewController: NSViewController {
     private let imageView = NSImageView()
     private let svgWebView = WKWebView()
     private let emptyStateView = NSView()
-    private let emptyTitleLabel = NSTextField(labelWithString: "PDF Preview")
-    private let emptySubtitleLabel = NSTextField(labelWithString: "Press ⌘B to typeset your manuscript, or click any PDF or figure in the sidebar.")
+    private let emptyTitleLabel = NSTextField(labelWithString: L("PDF Preview"))
+    private let emptySubtitleLabel = NSTextField(labelWithString: L("Press ⌘B to typeset your manuscript, or click any PDF or figure in the sidebar."))
 
     // Search state
     private var pdfMatches: [PDFSelection] = []
@@ -80,7 +80,7 @@ public final class PreviewPaneViewController: NSViewController {
 
     public override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 700))
-        tabs = [PreviewTab(title: "Compiled PDF", url: nil, contentType: .compiledPDF)]
+        tabs = [PreviewTab(title: L("Compiled PDF"), url: nil, contentType: .compiledPDF)]
         activeTabIndex = 0
         setupUI()
         observePDFNotifications()
@@ -88,6 +88,12 @@ public final class PreviewPaneViewController: NSViewController {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+    }
+
+    func refreshLanguage(from old: InterfaceLanguage) {
+        for area in [emptyStateView, controlsBar, findBar] { area.refreshLabels(from: old) }
+        if let tab = tabs.first, tab.url == nil { tab.title = L("Compiled PDF") }
+        rebuildTabBar()
     }
 
     private func setupUI() {
@@ -234,12 +240,12 @@ public final class PreviewPaneViewController: NSViewController {
         controlsBar.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         controlsBar.translatesAutoresizingMaskIntoConstraints = false
 
-        configureIconBtn(prevPageBtn, symbol: "chevron.left", tooltip: "Previous Page", action: #selector(goPrevPage))
-        configureIconBtn(nextPageBtn, symbol: "chevron.right", tooltip: "Next Page", action: #selector(goNextPage))
-        configureIconBtn(zoomOutBtn, symbol: "minus.magnifyingglass", tooltip: "Zoom Out (⌘-)", action: #selector(zoomOut))
-        configureIconBtn(zoomInBtn, symbol: "plus.magnifyingglass", tooltip: "Zoom In (⌘+)", action: #selector(zoomIn))
-        configureIconBtn(fitWidthBtn, symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", tooltip: "Fit Width", action: #selector(zoomFitWidth))
-        configureIconBtn(searchToggleBtn, symbol: "magnifyingglass", tooltip: "Search PDF (⌘F)", action: #selector(toggleFindBar))
+        configureIconBtn(prevPageBtn, symbol: "chevron.left", tooltip: L("Previous Page"), action: #selector(goPrevPage))
+        configureIconBtn(nextPageBtn, symbol: "chevron.right", tooltip: L("Next Page"), action: #selector(goNextPage))
+        configureIconBtn(zoomOutBtn, symbol: "minus.magnifyingglass", tooltip: L("Zoom Out (⌘-)"), action: #selector(zoomOut))
+        configureIconBtn(zoomInBtn, symbol: "plus.magnifyingglass", tooltip: L("Zoom In (⌘+)"), action: #selector(zoomIn))
+        configureIconBtn(fitWidthBtn, symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", tooltip: L("Fit Width"), action: #selector(zoomFitWidth))
+        configureIconBtn(searchToggleBtn, symbol: "magnifyingglass", tooltip: L("Search PDF (⌘F)"), action: #selector(toggleFindBar))
 
         pageLabel.font = TexTypography.uiMono(sizeDelta: -1.5)
         pageLabel.textColor = .secondaryLabelColor
@@ -378,7 +384,7 @@ public final class PreviewPaneViewController: NSViewController {
         lastCompiledPDFURL = nil
         if let compiledTab = tabs.first {
             compiledTab.url = nil
-            compiledTab.title = "Compiled PDF"
+            compiledTab.title = L("Compiled PDF")
         }
         if keepingFigures && activeTabIndex != 0 {
             rebuildTabBar()
@@ -451,7 +457,7 @@ public final class PreviewPaneViewController: NSViewController {
                 emptyStateView.isHidden = false
                 searchToggleBtn.isEnabled = false
                 syncHintLabel.isHidden = true
-                pageLabel.stringValue = "No PDF"
+                pageLabel.stringValue = L("No PDF")
                 zoomLabel.stringValue = "—"
                 return
             }
@@ -520,8 +526,8 @@ public final class PreviewPaneViewController: NSViewController {
                 emptyStateView.isHidden = true
                 svgWebView.isHidden = false
                 svgWebView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-                pageLabel.stringValue = "SVG Figure"
-                zoomLabel.stringValue = "Fit"
+                pageLabel.stringValue = L("SVG Figure")
+                zoomLabel.stringValue = L("Fit")
                 return
             }
 
@@ -537,7 +543,7 @@ public final class PreviewPaneViewController: NSViewController {
             } else {
                 imageScrollView.isHidden = true
                 emptyStateView.isHidden = false
-                emptyTitleLabel.stringValue = "Cannot Preview Figure"
+                emptyTitleLabel.stringValue = L("Cannot Preview Figure")
                 emptySubtitleLabel.stringValue = "Unsupported image format: \(url.lastPathComponent)"
             }
         }
@@ -567,7 +573,7 @@ public final class PreviewPaneViewController: NSViewController {
             pageLabel.stringValue = "\(cur) / \(doc.pageCount)"
             zoomLabel.stringValue = "\(Int(round(pdfView.scaleFactor * 100)))%"
         } else {
-            pageLabel.stringValue = "No PDF"
+            pageLabel.stringValue = L("No PDF")
             zoomLabel.stringValue = "—"
         }
     }
@@ -613,13 +619,13 @@ public final class PreviewPaneViewController: NSViewController {
             titleBtn.isBordered = false
             titleBtn.font = TexTypography.uiFont(sizeDelta: -0.5, weight: isActive ? .semibold : .regular)
             titleBtn.contentTintColor = isActive ? .labelColor : .secondaryLabelColor
-            titleBtn.toolTip = tab.url?.path ?? "Compiled PDF"
+            titleBtn.toolTip = tab.url?.path ?? L("Compiled PDF")
 
             var views: [NSView] = [iconView, titleBtn]
             if tab.isClosable {
                 let closeBtn = NSButton()
                 closeBtn.tag = idx
-                closeBtn.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Tab")
+                closeBtn.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L("Close Tab"))
                 closeBtn.isBordered = false
                 closeBtn.controlSize = .mini
                 closeBtn.target = self

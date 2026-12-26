@@ -1,3 +1,4 @@
+import LumenTexCore
 import AppKit
 
 public final class FindBarView: NSView, NSTextFieldDelegate {
@@ -22,8 +23,8 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     private let nextButton = NSButton()
     private let closeButton = NSButton()
     private let replaceRow = NSStackView()
-    private let replaceOneButton = NSButton(title: "Replace", target: nil, action: nil)
-    private let replaceAllButton = NSButton(title: "All", target: nil, action: nil)
+    private let replaceOneButton = NSButton(title: L("Replace"), target: nil, action: nil)
+    private let replaceAllButton = NSButton(title: L("All"), target: nil, action: nil)
 
     public var isCaseSensitive: Bool { caseButton.state == .on }
     public var isRegexEnabled: Bool { supportsReplace && regexButton.state == .on }
@@ -82,13 +83,13 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
         countLabel.setContentHuggingPriority(.required, for: .horizontal)
         countLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
 
-        configureToggleButton(caseButton, title: "Aa", tooltip: "Case Sensitive")
-        configureToggleButton(regexButton, title: ".*", tooltip: "Regular Expression")
+        configureToggleButton(caseButton, title: "Aa", tooltip: L("Case Sensitive"))
+        configureToggleButton(regexButton, title: ".*", tooltip: L("Regular Expression"))
         regexButton.isHidden = !supportsReplace
 
-        configureIconButton(prevButton, symbol: "chevron.up", tooltip: "Previous Match (⇧⌘G)", action: #selector(handlePrev))
-        configureIconButton(nextButton, symbol: "chevron.down", tooltip: "Next Match (⌘G)", action: #selector(handleNext))
-        configureIconButton(closeButton, symbol: "xmark", tooltip: "Close (Esc)", action: #selector(handleClose))
+        configureIconButton(prevButton, symbol: "chevron.up", tooltip: L("Previous Match (⇧⌘G)"), action: #selector(handlePrev))
+        configureIconButton(nextButton, symbol: "chevron.down", tooltip: L("Next Match (⌘G)"), action: #selector(handleNext))
+        configureIconButton(closeButton, symbol: "xmark", tooltip: L("Close (Esc)"), action: #selector(handleClose))
 
         let topRow = NSStackView(views: [
             searchField,
@@ -104,7 +105,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
         topRow.spacing = 6
 
         // Replace row (editor only)
-        replaceField.placeholderString = "Replace with..."
+        replaceField.placeholderString = L("Replace with...")
         replaceField.font = NSFont.systemFont(ofSize: 12.5)
         replaceField.bezelStyle = .roundedBezel
         replaceField.delegate = self
@@ -170,7 +171,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
             countLabel.stringValue = ""
             countLabel.textColor = .secondaryLabelColor
         } else if total == 0 {
-            countLabel.stringValue = "No matches"
+            countLabel.stringValue = L("No matches")
             countLabel.textColor = .systemRed
         } else {
             let idx = (currentIndex ?? 0) + 1

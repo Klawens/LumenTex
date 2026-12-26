@@ -2,6 +2,20 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Version 2.3.0
+
+- Choose a language with the globe in the lower left. Switching the interface leaves source, TeX output and Codex messages intact. Some technical messages remain in English.
+- Use the link near the editor/PDF divider to scroll both panes by percentage. Blue indicates active following. A multi-file document, float or long equation can shift content considerably. Use SyncTeX for source positions.
+- The green display counts **active application sessions**, including multiple launches by one person. Click for a version breakdown or turn off sharing. A random per-launch ID and version go to the presence endpoint over pinned TLS every 30 seconds. Entries expire after 90 seconds. The service holds counts in memory and stores no documents, device IDs, addresses or account names. Network connections inherently expose an address to the transport provider. Offline status is shown in gray. Earlier builds do not report.
+- GitHub Releases is checked at launch and hourly. The app menu allows a manual check. Confirm before downloading. macOS verifies the release checksum, bundle ID, version, architecture and signature before offering a restart. The ad hoc signature does not establish a developer identity. If the bundle cannot be replaced, use the release page. Save edits and finish active tasks first.
+- Closing the main window prompts for unsaved changes. Reopen from the Dock or use **Quit** or ⌘Q to exit. Settings also offers quit on close.
+
+### Windows x64 preview
+
+Extract the entire archive. Run **LumenTex.exe** with its runtime folder alongside it. Install a TeX distribution and put the engines and SyncTeX on PATH. Use a dedicated project copy and compile only trusted sources. Ctrl+O opens a folder, Ctrl+B builds, Ctrl+J navigates to PDF, and Ctrl+K opens Codex. Use the notification area icon to reopen or quit. The optional Codex integration needs a signed-in executable. A whole-paper send asks for confirmation.
+
+This is a separate Qt/PDFium port cross-built on macOS. It has **not been run on Windows**. The Windows layout uses native window controls, XCharter as a fallback and a link at the top of the PDF pane. It uses file-level snapshot restore, unified changes, simpler completion, current-file word count and basic PDF page inspection. Mac-specific spell checking, full resource inspection, per-hunk history rejection, and built-in SyncTeX are not available there. Updates download a verified ZIP to extract manually. The macOS instructions below describe the original native app.
+
 ## Editing long manuscripts
 
 Version 2.2 maintains a shared line index for cursor positions, line numbers and diagnostics. The outline and fold parser understands nested braces in headings, Windows line endings and common literal environments. Command completion supports more than one key inside a reference. Closing a background source or figure tab preserves the active tab.

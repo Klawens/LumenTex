@@ -46,6 +46,8 @@ final class ManuscriptSession: ObservableObject {
         self.owner = owner
     }
 
+    func hidePanel() { panel?.orderOut(nil) }
+
     func close() {
         pending?.cancel()
         if history.enabled, let owner {
@@ -66,13 +68,13 @@ final class ManuscriptSession: ObservableObject {
         if !history.enabled {
             let alert = NSAlert()
             alert.messageText = "Start local history for \(project)?"
-            alert.informativeText = "The first saved version becomes your review baseline. LumenTex keeps project sources, figures, data and PDFs in Application Support on this Mac. Save any unsaved edits first. Use a dedicated paper folder."
-            alert.addButton(withTitle: "Start History")
-            alert.addButton(withTitle: "Cancel")
+            alert.informativeText = L("The first saved version becomes your review baseline. LumenTex keeps project sources, figures, data and PDFs in Application Support on this Mac. Save any unsaved edits first. Use a dedicated paper folder.")
+            alert.addButton(withTitle: L("Start History"))
+            alert.addButton(withTitle: L("Cancel"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             guard !owner.editorVC.hasUnsavedChanges else {
                 let warning = NSAlert()
-                warning.messageText = "Save your edits before starting history."
+                warning.messageText = L("Save your edits before starting history.")
                 warning.runModal()
                 return
             }
@@ -81,7 +83,7 @@ final class ManuscriptSession: ObservableObject {
         if panel == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 680),
                                   styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
-            window.title = "Manuscript — \(project)"
+            window.title = L("Manuscript") + " — \(project)"
             window.isReleasedWhenClosed = false
             window.contentViewController = NSHostingController(rootView: ManuscriptView(model: self))
             window.setContentSize(NSSize(width: 1040, height: 680))
@@ -185,15 +187,15 @@ final class ManuscriptSession: ObservableObject {
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
         alert.addButton(withTitle: action)
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L("Cancel"))
         let result = alert.runModal()
         let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return result == .alertFirstButtonReturn && !value.isEmpty ? value : nil
     }
 
     func milestone() {
-        guard owner?.editorVC.hasUnsavedChanges == false else { message = "Save all edits before creating a milestone."; return }
-        if let name = prompt("Name this milestone", action: "Save Milestone") { refresh(milestone: name) }
+        guard owner?.editorVC.hasUnsavedChanges == false else { message = L("Save all edits before creating a milestone."); return }
+        if let name = prompt(L("Name this milestone"), action: L("Save Milestone")) { refresh(milestone: name) }
     }
 
     private func change(_ title: String?, detail: String = "", writes: Bool = true,
@@ -203,12 +205,12 @@ final class ManuscriptSession: ObservableObject {
             let alert = NSAlert()
             alert.messageText = title
             alert.informativeText = detail + (writes ? "\nA local milestone will be saved before changing files." : "")
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Continue")
+            alert.addButton(withTitle: L("Cancel"))
+            alert.addButton(withTitle: L("Continue"))
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
         guard self.owner === owner, owner.canEditHistory, !busy, state?.current == snapshot.current else {
-            message = "Finish the build, resolve conflicts and save all edits before continuing."
+            message = L("Finish the build, resolve conflicts and save all edits before continuing.")
             return
         }
         do {
@@ -219,13 +221,13 @@ final class ManuscriptSession: ObservableObject {
     }
 
     func accept(_ item: SourceChange?) {
-        change(item == nil ? "Accept all saved changes?" : nil, detail: "The saved project becomes the new review baseline.", writes: false) {
+        change(item == nil ? L("Accept all saved changes?") : nil, detail: L("The saved project becomes the new review baseline."), writes: false) {
             try history.accept(item, from: $0.baseline, current: $0.current)
         }
     }
 
     func reject(_ item: SourceChange, historical: Bool = false) {
-        change(item.oldHash == nil ? "Move this added file to Trash?" : (historical ? "Restore these lines from history?" : "Reject this change?"),
+        change(item.oldHash == nil ? L("Move this added file to Trash?") : (historical ? L("Restore these lines from history?") : L("Reject this change?")),
                detail: "\(item.path) · Line \(item.line)") {
             try history.reject(item, current: $0.current)
         }
@@ -234,16 +236,16 @@ final class ManuscriptSession: ObservableObject {
     func restore(_ revision: ManuscriptVersion, paths: [String]) {
         guard let current else { return }
         let changed = paths.filter { revision.files[$0] != current.files[$0] }
-        guard !changed.isEmpty else { message = "These files already match."; return }
-        change("Restore \(changed.count) file(s) from “\(revision.title)”?",
-               detail: changed.prefix(8).joined(separator: "\n") + "\nNewer files without an older copy will be kept. Recompile to update the PDF.") {
+        guard !changed.isEmpty else { message = L("These files already match."); return }
+        change(L("Restore %@ files from “%@”?", String(changed.count), revision.title),
+               detail: changed.prefix(8).joined(separator: "\n") + "\n" + L("Keep newer files without a previous copy. Recompile to refresh PDF.")) {
             try history.restore(revision, paths: changed, expected: $0.current)
         }
     }
 
     func rename(_ ref: PaperReference) {
-        guard let new = prompt("Rename citation key", initial: ref.key, action: "Review"), new != ref.key else { return }
-        change("Rename \(ref.key) to \(new)?", detail: "Update one definition and \(ref.uses.count) recognized citation(s) in saved project files.") {
+        guard let new = prompt(L("Rename citation key"), initial: ref.key, action: L("Review")), new != ref.key else { return }
+        change(L("Rename %@ to %@?", ref.key, new), detail: L("Update one definition and %@ citations.", String(ref.uses.count))) {
             let edits = try $0.inspector.renamed(ref.key, to: new)
             try history.verify($0.current, paths: $0.current.files.keys.filter { ManuscriptHistory.isText($0) })
             try history.replace(edits, expected: $0.current, reason: "citation rename")
@@ -281,17 +283,17 @@ final class ManuscriptSession: ObservableObject {
 extension ManuscriptSession {
     func addEntry(_ entry: String, to path: String) throws {
         guard let state, !busy, owner?.canEditHistory == true, path.lowercased().hasSuffix(".bib"),
-              let hash = state.current.files[path] else { throw ManuscriptError("Save all edits and select a bibliography first.") }
+              let hash = state.current.files[path] else { throw ManuscriptError(L("Save all edits and select a bibliography first.")) }
         let text = entry.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed = ManuscriptInspector(texts: [path:text], paths: [path]).references
         guard text.hasPrefix("@"), text.hasSuffix("}") || text.hasSuffix(")"),
               parsed.count == 1, let ref = parsed.first, ref.definitions.count == 1,
               !state.inspector.references.contains(where: { $0.key == ref.key && !$0.definitions.isEmpty }) else {
-            throw ManuscriptError("Enter one complete BibTeX entry with a unique key.")
+            throw ManuscriptError(L("Enter one complete BibTeX entry with a unique key."))
         }
         try queue.sync {
             let old = try history.data(hash)
-            guard String(data: old, encoding: .utf8) != nil else { throw ManuscriptError("Only UTF-8 bibliographies can be edited.") }
+            guard String(data: old, encoding: .utf8) != nil else { throw ManuscriptError(L("Only UTF-8 bibliographies can be edited.")) }
             try history.replace([path:old + Data(("\n\n" + text + "\n").utf8)], expected: state.current, reason: "reference import")
         }
         owner?.didEditManuscript()

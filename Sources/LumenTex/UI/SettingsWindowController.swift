@@ -11,20 +11,21 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private let uiStylePopup = NSPopUpButton()
     private let uiSizeStepper = NSStepper()
     private let uiSizeLabel = NSTextField(labelWithString: "")
-    private let softWrapCheck = NSButton(checkboxWithTitle: "Soft wrap long lines", target: nil, action: nil)
-    private let compileOnSaveCheck = NSButton(checkboxWithTitle: "Auto-compile on save and external changes", target: nil, action: nil)
-    private let spellCheckBox = NSButton(checkboxWithTitle: "LaTeX-aware spell check (ignores commands, math & citations)", target: nil, action: nil)
+    private let softWrapCheck = NSButton(checkboxWithTitle: L("Soft wrap long lines"), target: nil, action: nil)
+    private let compileOnSaveCheck = NSButton(checkboxWithTitle: L("Auto-compile on save and external changes"), target: nil, action: nil)
+    private let spellCheckBox = NSButton(checkboxWithTitle: L("LaTeX-aware spell check (ignores commands, math & citations)"), target: nil, action: nil)
+    private let quitCheck = NSButton(checkboxWithTitle: L("Quit when closing the main window"), target: nil, action: nil)
     private let toolsTable = NSTableView()
     private var toolStatuses: [TeXToolStatus] = []
 
     public init() {
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 580, height: 615),
+            contentRect: NSRect(x: 0, y: 0, width: 610, height: 648),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
-        win.title = "LumenTex Settings"
+        win.title = L("LumenTex Settings")
         win.isReleasedWhenClosed = false
         super.init(window: win)
         setupUI()
@@ -40,7 +41,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         guard let contentView = window?.contentView else { return }
 
         // TeX Binary Path
-        let pathTitle = NSTextField(labelWithString: "Custom TeX Binary Directory (optional):")
+        let pathTitle = NSTextField(labelWithString: L("Custom TeX Binary Directory (optional):"))
         pathTitle.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
 
         texPathField.placeholderString = "/Library/TeX/texbin or /opt/homebrew/bin (auto-detected if empty)"
@@ -48,25 +49,25 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         texPathField.target = self
         texPathField.action = #selector(savePathAndRescan)
 
-        let browseBtn = NSButton(title: "Browse...", target: self, action: #selector(browseTeXDir))
-        let rescanBtn = NSButton(title: "Rescan", target: self, action: #selector(savePathAndRescan))
+        let browseBtn = NSButton(title: L("Browse..."), target: self, action: #selector(browseTeXDir))
+        let rescanBtn = NSButton(title: L("Rescan"), target: self, action: #selector(savePathAndRescan))
 
         let pathRow = NSStackView(views: [texPathField, browseBtn, rescanBtn])
         pathRow.orientation = .horizontal
         pathRow.spacing = 6
 
         // Detected Toolchain table
-        let statusTitle = NSTextField(labelWithString: "Detected TeX Toolchain:")
+        let statusTitle = NSTextField(labelWithString: L("Detected TeX Toolchain:"))
         statusTitle.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
 
         let toolCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tool"))
-        toolCol.title = "Tool"
+        toolCol.title = L("Tool")
         toolCol.width = 95
         let stateCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("status"))
-        stateCol.title = "Status"
+        stateCol.title = L("Status")
         stateCol.width = 80
         let locCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("path"))
-        locCol.title = "Resolved Path"
+        locCol.title = L("Resolved Path")
         locCol.width = 330
 
         toolsTable.addTableColumn(toolCol)
@@ -84,7 +85,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         tableScroll.heightAnchor.constraint(equalToConstant: 175).isActive = true
 
         // Default engine
-        let engineLabel = NSTextField(labelWithString: "Default Compiler Engine:")
+        let engineLabel = NSTextField(labelWithString: L("Default Compiler Engine:"))
         engineLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         for engine in TeXEngine.allCases {
             enginePopup.addItem(withTitle: engine.displayName)
@@ -98,7 +99,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         engineRow.spacing = 10
 
         // Editor Theme
-        let themeLabel = NSTextField(labelWithString: "Editor Theme:")
+        let themeLabel = NSTextField(labelWithString: L("Editor Theme:"))
         themeLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         themePopup.removeAllItems()
         for id in EditorThemeID.allCases {
@@ -114,7 +115,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         themeRow.spacing = 10
 
         // Editor Font Family & Size
-        let fontLabel = NSTextField(labelWithString: "Editor Font:")
+        let fontLabel = NSTextField(labelWithString: L("Editor Font:"))
         fontLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         editorFontPopup.removeAllItems()
         for fam in EditorFontFamily.allCases {
@@ -135,7 +136,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         fontRow.spacing = 8
 
         // UI Font Style & Size
-        let uiFontLabel = NSTextField(labelWithString: "Interface Font:")
+        let uiFontLabel = NSTextField(labelWithString: L("Interface Font:"))
         uiFontLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         uiStylePopup.removeAllItems()
         for st in UIFontStyle.allCases {
@@ -155,6 +156,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         uiFontRow.orientation = .horizontal
         uiFontRow.spacing = 8
 
+        quitCheck.target = self
+        quitCheck.action = #selector(quitChanged)
         softWrapCheck.target = self
         softWrapCheck.action = #selector(softWrapChanged)
 
@@ -164,7 +167,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         spellCheckBox.target = self
         spellCheckBox.action = #selector(spellCheckChanged)
 
-        let shadowNote = NSTextField(wrappingLabelWithString: "Shadow Build Mode is always active: projects in iCloud Drive (com~apple~CloudDocs) and Google Drive are compiled cleanly in a local ASCII cache folder, copying only the resulting PDF back to your project folder.")
+        let shadowNote = NSTextField(wrappingLabelWithString: L("Shadow Build Mode is always active: projects in iCloud Drive (com~apple~CloudDocs) and Google Drive are compiled cleanly in a local ASCII cache folder, copying only the resulting PDF back to your project folder."))
         shadowNote.font = NSFont.systemFont(ofSize: 11.5)
         shadowNote.textColor = .secondaryLabelColor
 
@@ -180,6 +183,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             softWrapCheck,
             compileOnSaveCheck,
             spellCheckBox,
+            quitCheck,
             shadowNote
         ])
         stack.orientation = .vertical
@@ -218,6 +222,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         }
         uiSizeStepper.doubleValue = Double(s.uiFontSize)
         uiSizeLabel.stringValue = String(format: "%.1f pt", Double(s.uiFontSize))
+        quitCheck.state = UserDefaults.standard.bool(forKey: "quitOnClose") ? .on : .off
         softWrapCheck.state = s.softWrap ? .on : .off
         compileOnSaveCheck.state = s.compileOnSave ? .on : .off
         spellCheckBox.state = s.spellCheckEnabled ? .on : .off
@@ -235,7 +240,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.showsHiddenFiles = true
-        panel.prompt = "Select TeX Bin Directory"
+        panel.prompt = L("Select TeX Bin Directory")
         if panel.runModal() == .OK, let url = panel.url {
             texPathField.stringValue = url.path
             savePathAndRescan()
@@ -283,6 +288,10 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         uiSizeLabel.stringValue = String(format: "%.1f pt", Double(sz))
     }
 
+    @objc private func quitChanged() {
+        UserDefaults.standard.set(quitCheck.state == .on, forKey: "quitOnClose")
+    }
+
     @objc private func softWrapChanged() {
         AppSettings.shared.softWrap = (softWrapCheck.state == .on)
     }
@@ -313,16 +322,16 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             label.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold)
         case "status":
             if item.isAvailable {
-                label.stringValue = "● Found"
+                label.stringValue = L("● Found")
                 label.textColor = .systemGreen
             } else if item.name == "synctex" {
-                label.stringValue = "● Built-in"
+                label.stringValue = L("● Built-in")
                 label.textColor = .systemBlue
             } else if item.name == "tectonic" {
-                label.stringValue = "○ Optional"
+                label.stringValue = L("○ Optional")
                 label.textColor = .secondaryLabelColor
             } else {
-                label.stringValue = "○ Missing"
+                label.stringValue = L("○ Missing")
                 label.textColor = .secondaryLabelColor
             }
             label.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
@@ -331,13 +340,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                 label.stringValue = p
                 label.textColor = .labelColor
             } else if item.name == "synctex" {
-                label.stringValue = "Using LumenTex built-in SyncTeX (optional CLI: tlmgr install synctex)"
+                label.stringValue = L("Using LumenTex built-in SyncTeX (optional CLI: tlmgr install synctex)")
                 label.textColor = .secondaryLabelColor
             } else if item.name == "tectonic" {
-                label.stringValue = "Optional alternative engine (not needed with TeX Live)"
+                label.stringValue = L("Optional alternative engine (not needed with TeX Live)")
                 label.textColor = .tertiaryLabelColor
             } else {
-                label.stringValue = "Not found in search paths"
+                label.stringValue = L("Not found in search paths")
                 label.textColor = .tertiaryLabelColor
             }
             label.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)

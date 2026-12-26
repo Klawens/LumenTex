@@ -1,8 +1,9 @@
+import LumenTexCore
 import AppKit
 
 public final class EquationPopoverController: NSViewController {
     private let imageView = NSImageView()
-    private let statusLabel = NSTextField(labelWithString: "Rendering equation...")
+    private let statusLabel = NSTextField(labelWithString: L("Rendering equation..."))
     private let spinner = NSProgressIndicator()
 
     public override func loadView() {
@@ -48,7 +49,7 @@ public final class EquationPopoverController: NSViewController {
         _ = view
         imageView.isHidden = true
         statusLabel.isHidden = false
-        statusLabel.stringValue = "Rendering equation..."
+        statusLabel.stringValue = L("Rendering equation...")
         statusLabel.textColor = .secondaryLabelColor
         spinner.isHidden = false
         spinner.startAnimation(nil)

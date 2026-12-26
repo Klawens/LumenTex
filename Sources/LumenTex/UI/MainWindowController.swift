@@ -32,15 +32,15 @@ public final class MainWindowController: NSWindowController,
     private var syncGeneration = 0
 
     // Toolbar controls (unified Apple + Nature editorial glass capsules)
-    private let sidebarButton = EditorialIconCapsule(symbolName: "sidebar.left", tooltip: "Toggle Project Sidebar (⇧⌘L)")
-    private let openFolderButton = EditorialIconCapsule(symbolName: "folder", tooltip: "Open LaTeX Project Folder (⌘O)")
-    private let mainTexCapsule = EditorialDropdownCapsule(symbolName: "doc.text", maxWidth: 155, tooltip: "Select Main .tex File to Compile")
-    private let engineCapsule = EditorialDropdownCapsule(symbolName: "cpu", maxWidth: 120, tooltip: "Select LaTeX Compiler Engine")
+    private let sidebarButton = EditorialIconCapsule(symbolName: "sidebar.left", tooltip: L("Toggle Project Sidebar (⇧⌘L)"))
+    private let openFolderButton = EditorialIconCapsule(symbolName: "folder", tooltip: L("Open LaTeX Project Folder (⌘O)"))
+    private let mainTexCapsule = EditorialDropdownCapsule(symbolName: "doc.text", maxWidth: 155, tooltip: L("Select Main .tex File to Compile"))
+    private let engineCapsule = EditorialDropdownCapsule(symbolName: "cpu", maxWidth: 120, tooltip: L("Select LaTeX Compiler Engine"))
     private let compileCapsule = EditorialCompileCapsule()
     private let compileSpinner = NSProgressIndicator()
-    private let cleanAuxButton = EditorialIconCapsule(symbolName: "trash", tooltip: "Clean Residual Build Files (.aux, .log, .fdb_latexmk, cache) (⇧⌘K)")
-    private let dayNight = EditorialIconCapsule(symbolName: "circle.lefthalf.filled", tooltip: "Switch the entire window between light and dark")
-    private let symbolsButton = EditorialIconCapsule(glyphText: "∑", tooltip: "Math Symbols & LaTeX Snippets (⌥⌘I)")
+    private let cleanAuxButton = EditorialIconCapsule(symbolName: "trash", tooltip: L("Clean Residual Build Files (.aux, .log, .fdb_latexmk, cache) (⇧⌘K)"))
+    private let dayNight = EditorialIconCapsule(symbolName: "circle.lefthalf.filled", tooltip: L("Switch the entire window between light and dark"))
+    private let symbolsButton = EditorialIconCapsule(glyphText: "∑", tooltip: L("Math Symbols & LaTeX Snippets (⌥⌘I)"))
     private let themeCapsuleButton = ThemeCapsuleButton()
 
     // Popovers & Indexing
@@ -72,11 +72,16 @@ public final class MainWindowController: NSWindowController,
     private var cachedWholePaperWords: Int = 0
 
     // Status bar
+    private let languageButton = NSButton()
+    let presence = PresenceButton()
+    let scrollLink = ScrollLink(frame: .zero)
+    var onLanguageChange: ((InterfaceLanguage) -> Void)?
+    var busyForUpdate: Bool { isCompiling || codex?.busy == true || manuscript?.busy == true }
     private let statusBar = NSView()
-    private let statusProjectLabel = NSTextField(labelWithString: "No project open")
+    private let statusProjectLabel = NSTextField(labelWithString: L("No project open"))
     private let statusCloudBadge = NSTextField(labelWithString: "")
     private let statusWordCountLabel = NSTextField(labelWithString: "")
-    private let statusBuildLabel = NSTextField(labelWithString: "Ready")
+    private let statusBuildLabel = NSTextField(labelWithString: L("Ready"))
     private let statusCursorLabel = NSTextField(labelWithString: "")
 
     private var compileOnSaveDebounce: DispatchWorkItem?
@@ -176,6 +181,7 @@ public final class MainWindowController: NSWindowController,
 
         contentView.addSubview(splitView)
         contentView.addSubview(statusBar)
+        scrollLink.install(editor: editorVC, preview: previewVC, in: contentView)
 
         NSLayoutConstraint.activate([
             splitView.topAnchor.constraint(equalTo: contentView.topAnchor),
@@ -227,6 +233,10 @@ public final class MainWindowController: NSWindowController,
             lastSidebarWidth = sidebarVC.view.frame.width
         }
         editorVC.view.needsLayout = true
+        if let parent = scrollLink.superview {
+            let frame = previewVC.view.convert(previewVC.view.bounds, to: parent)
+            scrollLink.frame = NSRect(x: frame.minX - 13, y: frame.minY + 7, width: 26, height: 24)
+        }
     }
 
     private func setupStatusBar() {
@@ -256,39 +266,89 @@ public final class MainWindowController: NSWindowController,
 
         statusWordCountLabel.font = TexTypography.uiMono(sizeDelta: -1.5, weight: .medium)
         statusWordCountLabel.textColor = .labelColor
-        statusWordCountLabel.toolTip = "LaTeX-aware word count (selection & whole paper)"
+        statusWordCountLabel.toolTip = L("LaTeX-aware word count (selection & whole paper)")
         statusWordCountLabel.setContentCompressionResistancePriority(.init(260), for: .horizontal)
 
         statusCursorLabel.font = TexTypography.uiMono(sizeDelta: -1.5, weight: .regular)
         statusCursorLabel.textColor = .secondaryLabelColor
         statusCursorLabel.setContentCompressionResistancePriority(.init(260), for: .horizontal)
 
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        let row = NSStackView(views: [
-            statusProjectLabel,
-            statusCloudBadge,
-            statusBuildLabel,
-            spacer,
-            statusWordCountLabel,
-            statusCursorLabel
-        ])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 12
-        row.translatesAutoresizingMaskIntoConstraints = false
-        statusBar.addSubview(row)
-
+        languageButton.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
+        languageButton.isBordered = false
+        languageButton.title = ""
+        languageButton.toolTip = L("Language")
+        languageButton.setAccessibilityLabel(languageButton.toolTip)
+        languageButton.target = self
+        languageButton.action = #selector(chooseLanguage)
+        languageButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        statusCloudBadge.lineBreakMode = .byTruncatingTail
+        statusWordCountLabel.lineBreakMode = .byTruncatingTail
+        statusCursorLabel.lineBreakMode = .byTruncatingTail
+        statusCloudBadge.setContentCompressionResistancePriority(.init(210), for: .horizontal)
+        statusBuildLabel.setContentCompressionResistancePriority(.init(270), for: .horizontal)
+        statusCursorLabel.setContentCompressionResistancePriority(.init(280), for: .horizontal)
+        let left = NSStackView(views: [languageButton, statusProjectLabel, statusCloudBadge, statusBuildLabel])
+        let right = NSStackView(views: [statusWordCountLabel, statusCursorLabel])
+        for row in [left, right] {
+            row.alignment = .centerY
+            row.spacing = 10
+            row.detachesHiddenViews = true
+        }
+        for control in [left, right, presence] as [NSView] {
+            control.translatesAutoresizingMaskIntoConstraints = false
+            statusBar.addSubview(control)
+            control.centerYAnchor.constraint(equalTo: statusBar.centerYAnchor).isActive = true
+        }
         NSLayoutConstraint.activate([
             topSep.topAnchor.constraint(equalTo: statusBar.topAnchor),
             topSep.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor),
             topSep.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor),
-
-            row.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor, constant: -10),
-            row.centerYAnchor.constraint(equalTo: statusBar.centerYAnchor)
+            languageButton.widthAnchor.constraint(equalToConstant: 22),
+            left.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 10),
+            right.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor, constant: -10),
+            presence.centerXAnchor.constraint(equalTo: statusBar.centerXAnchor),
+            left.trailingAnchor.constraint(lessThanOrEqualTo: presence.leadingAnchor, constant: -10),
+            right.leadingAnchor.constraint(greaterThanOrEqualTo: presence.trailingAnchor, constant: 10)
         ])
+    }
+
+    @objc private func chooseLanguage() {
+        let menu = NSMenu()
+        for language in InterfaceLanguage.allCases {
+            let item = menu.addItem(withTitle: language.name, action: #selector(selectLanguage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = language
+            item.state = language == InterfaceLanguage.current ? .on : .off
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: languageButton.bounds.maxY), in: languageButton)
+    }
+
+    @objc private func selectLanguage(_ item: NSMenuItem) {
+        if let language = item.representedObject as? InterfaceLanguage { changeLanguage(language) }
+    }
+
+    func changeLanguage(_ language: InterfaceLanguage) {
+        let old = InterfaceLanguage.current
+        guard old != language else { return }
+        InterfaceLanguage.current = language
+        languageButton.toolTip = L("Language")
+        languageButton.setAccessibilityLabel(languageButton.toolTip)
+        presence.refresh()
+        scrollLink.refresh()
+        sidebarVC.refreshLanguage()
+        editorVC.refreshLanguage(from: old)
+        previewVC.refreshLanguage(from: old)
+        for item in window?.toolbar?.items ?? [] { item.view?.refreshLabels(from: old) }
+        for vc in [appearancePopoverVC, symbolPopoverVC] as [NSViewController] where vc.isViewLoaded {
+            vc.view.refreshLabels(from: old)
+        }
+        statusBar.refreshLabels(from: old)
+        if projectRootURL == nil { statusProjectLabel.stringValue = L("No project open") }
+        updateCursorStatus()
+        updateWordCountDisplayOnly()
+        manuscript?.objectWillChange.send()
+        codex?.objectWillChange.send()
+        onLanguageChange?(old)
     }
 
     private static func applyAppearance() {
@@ -326,7 +386,7 @@ public final class MainWindowController: NSWindowController,
         sidebarButton.onPress = { [weak self] in self?.toggleSidebar() }
         openFolderButton.onPress = { [weak self] in self?.openProjectDialog() }
 
-        mainTexCapsule.placeholder = "No .tex"
+        mainTexCapsule.placeholder = L("No .tex")
         mainTexCapsule.onSelect = { [weak self] _, opt in
             guard let self = self, let url = opt.representedObject as? URL else { return }
             guard !self.isCompiling else { self.rebuildMainTexPopup(); return }
@@ -363,7 +423,7 @@ public final class MainWindowController: NSWindowController,
         symbolPopover.behavior = .transient
 
         themeCapsuleButton.activeThemeID = AppSettings.shared.editorThemeID
-        themeCapsuleButton.toolTip = "Editorial Studio — Themes, Typography & Tools"
+        themeCapsuleButton.toolTip = L("Editorial Studio — Themes, Typography & Tools")
         themeCapsuleButton.onPress = { [weak self] in
             self?.toggleAppearancePopover()
         }
@@ -431,9 +491,9 @@ public final class MainWindowController: NSWindowController,
         case .json: langLabel = "JSON"
         case .yaml: langLabel = "YAML"
         case .shell: langLabel = "Shell"
-        default: langLabel = "Plain Text"
+        default: langLabel = L("Plain Text")
         }
-        statusCursorLabel.stringValue = "\(langLabel)  •  Ln \(line), Col \(col)"
+        statusCursorLabel.stringValue = langLabel + "  •  " + L("Ln %@, Col %@", String(line), String(col))
         updateWordCountDisplayOnly()
     }
 
@@ -488,7 +548,7 @@ public final class MainWindowController: NSWindowController,
                 DispatchQueue.main.async {
                     guard let self, self.selectionRevision == revision else { return }
                     let formatted = self.wordFormatter.string(from:NSNumber(value:words)) ?? "\(words)"
-                    self.statusWordCountLabel.stringValue = "Selection: \(formatted) words  |  Paper: \(paperStr) words"
+                    self.statusWordCountLabel.stringValue = L("Selection: %@ words", formatted) + "  |  " + L("Paper: %@ words", paperStr)
                 }
             }
             selectionCountWork = work
@@ -497,9 +557,9 @@ public final class MainWindowController: NSWindowController,
             if let main = mainTexURL, main.standardizedFileURL != tab.url.standardizedFileURL, tab.kind == .latex {
                 let fileWords = cachedFileWords
                 let fileStr = formatter.string(from: NSNumber(value: fileWords)) ?? "\(fileWords)"
-                statusWordCountLabel.stringValue = "File: \(fileStr)  •  Paper: \(paperStr) words"
+                statusWordCountLabel.stringValue = L("File: %@", fileStr) + "  •  " + L("Paper: %@ words", paperStr)
             } else {
-                statusWordCountLabel.stringValue = "Paper: \(paperStr) words"
+                statusWordCountLabel.stringValue = L("Paper: %@ words", paperStr)
             }
         }
     }
@@ -575,7 +635,7 @@ public final class MainWindowController: NSWindowController,
         if #available(macOS 26.0, *) { item.isBordered = false }
         switch itemIdentifier {
         case ToolbarID.leftGroup:
-            item.label = "Project"
+            item.label = L("Project")
             let brand = EditorialWordmark(frame: .zero)
             let stack = NSStackView(views: [brand, sidebarButton, openFolderButton])
             stack.setCustomSpacing(16,after:brand)
@@ -584,14 +644,14 @@ public final class MainWindowController: NSWindowController,
             stack.alignment = .centerY
             item.view = stack
         case ToolbarID.buildGroup:
-            item.label = "Build"
+            item.label = L("Build")
             let stack = NSStackView(views: [mainTexCapsule, engineCapsule, compileCapsule, compileSpinner])
             stack.orientation = .horizontal
             stack.spacing = 8
             stack.alignment = .centerY
             item.view = stack
         case ToolbarID.rightGroup:
-            item.label = "Studio"
+            item.label = L("Studio")
             let stack = NSStackView(views: [symbolsButton, dayNight, themeCapsuleButton])
             stack.orientation = .horizontal
             stack.spacing = 7
@@ -610,8 +670,8 @@ public final class MainWindowController: NSWindowController,
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.message = "Choose a LaTeX project folder (supports iCloud Drive & Google Drive) or a .tex file."
-        panel.prompt = "Open"
+        panel.message = L("Choose a LaTeX project folder (supports iCloud Drive & Google Drive) or a .tex file.")
+        panel.prompt = L("Open")
         panel.beginSheetModal(for: window!) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             self?.openProjectOrFile(at: url)
@@ -632,7 +692,7 @@ public final class MainWindowController: NSWindowController,
 
     public func openProjectFolder(_ folderURL: URL, initialFile: URL? = nil) {
         guard !isCompiling else {
-            statusBuildLabel.stringValue = "Stop the build before switching projects"
+            statusBuildLabel.stringValue = L("Stop the build before switching projects")
             NSSound.beep()
             return
         }
@@ -657,7 +717,7 @@ public final class MainWindowController: NSWindowController,
                 return true
             }
             if dropped || !inputs.isEmpty || urls.contains(where: { ManuscriptHistory.isText($0.path) && !FileKind.isBuildArtifact($0) }) {
-                self.manuscript?.record("Saved changes")
+                self.manuscript?.record(L("Saved changes"))
             }
             guard dropped || !inputs.isEmpty else { return }
             if dropped || self.sidebarVC.treeNeedsRefresh(for: inputs) {
@@ -681,13 +741,13 @@ public final class MainWindowController: NSWindowController,
         // Indicate shadow build protection for iCloud/Google Drive or special-symbol paths
         let pathStr = stdFolder.path
         if pathStr.contains("com~apple~CloudDocs") || pathStr.contains("Mobile Documents") {
-            statusCloudBadge.stringValue = "☁ iCloud Shadow Build"
+            statusCloudBadge.stringValue = L("☁ iCloud Shadow Build")
         } else if pathStr.contains("GoogleDrive") || pathStr.contains("CloudStorage") {
-            statusCloudBadge.stringValue = "☁ Cloud Drive Shadow Build"
+            statusCloudBadge.stringValue = L("☁ Cloud Drive Shadow Build")
         } else if !ShadowBuildEngine.isSafeTeXPath(pathStr) {
-            statusCloudBadge.stringValue = "🛡 Safe Shadow Build"
+            statusCloudBadge.stringValue = L("🛡 Safe Shadow Build")
         } else {
-            statusCloudBadge.stringValue = "Shadow Build"
+            statusCloudBadge.stringValue = L("Shadow Build")
         }
 
         // Detect main .tex and scan tree
@@ -716,8 +776,8 @@ public final class MainWindowController: NSWindowController,
             }
         }
 
-        statusBuildLabel.stringValue = "Ready"
-        manuscript?.record("Project opened", debounce: false)
+        statusBuildLabel.stringValue = L("Ready")
+        manuscript?.record(L("Project opened"), debounce: false)
     }
 
     public func refreshProjectTree() {
@@ -809,14 +869,14 @@ public final class MainWindowController: NSWindowController,
             refreshMarkers()
         }
         guard let mainURL = targetMain else {
-            statusBuildLabel.stringValue = "No .tex file selected"
+            statusBuildLabel.stringValue = L("No .tex file selected")
             return
         }
 
         // Save all dirty files before compiling
         let edited = editorVC.openTabs.filter { $0.isDirty }.map { $0.url }
         guard editorVC.saveAllDirtyDocuments() else {
-            statusBuildLabel.stringValue = "Build stopped — save failed"
+            statusBuildLabel.stringValue = L("Build stopped — save failed")
             return
         }
 
@@ -827,7 +887,7 @@ public final class MainWindowController: NSWindowController,
         isCompiling = true
         compileCapsule.isCompiling = true
         compileSpinner.startAnimation(nil)
-        statusBuildLabel.stringValue = "Compiling with \(selectedEngine.shortName)..."
+        statusBuildLabel.stringValue = L("Compiling with %@...", selectedEngine.shortName)
         editorVC.resetBuildLogForNewBuild(automatic: automatic)
 
         let engine = selectedEngine
@@ -877,7 +937,7 @@ public final class MainWindowController: NSWindowController,
     func previewFailure() {
         guard !isCompiling, let result = lastBuildResult, !result.success,
               let pdf = result.stagingPDFURL, FileManager.default.fileExists(atPath: pdf.path) else {
-            statusBuildLabel.stringValue = "No failed build PDF available"
+            statusBuildLabel.stringValue = L("No failed build PDF available")
             return
         }
         let preview = result.stagingDirectory.deletingLastPathComponent().appendingPathComponent("Failed build.pdf")
@@ -890,10 +950,10 @@ public final class MainWindowController: NSWindowController,
     @objc public func cleanBuildCache() {
         guard !isCompiling, let root = projectRootURL else { return }
         let alert = NSAlert()
-        alert.messageText = "Clean build files in \(root.lastPathComponent)?"
-        alert.informativeText = "This removes the local build cache and common TeX outputs with matching source names, including .log and .out files in subfolders."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Clean")
+        alert.messageText = L("Clean build files in %@?", root.lastPathComponent)
+        alert.informativeText = L("This removes the local build cache and common TeX outputs with matching source names, including .log and .out files in subfolders.")
+        alert.addButton(withTitle: L("Cancel"))
+        alert.addButton(withTitle: L("Clean"))
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         cleanFiles()
     }
@@ -909,9 +969,9 @@ public final class MainWindowController: NSWindowController,
             } else if count > 0 {
                 statusBuildLabel.stringValue = "Cleaned \(count) residual file\(count == 1 ? "" : "s")"
             } else if outcome.clearedShadowCache {
-                statusBuildLabel.stringValue = "Cleaned shadow build cache — ready to recompile"
+                statusBuildLabel.stringValue = L("Cleaned shadow build cache — ready to recompile")
             } else {
-                statusBuildLabel.stringValue = "Already clean (no residual build files found)"
+                statusBuildLabel.stringValue = L("Already clean (no residual build files found)")
             }
             refreshProjectTree()
         } catch {
@@ -946,7 +1006,7 @@ public final class MainWindowController: NSWindowController,
 
     private func performForwardSync(url: URL, line: Int, projectRoot: URL, mainTexURL: URL) {
         guard lastBuildResult?.success != false else {
-            statusBuildLabel.stringValue = "SyncTeX needs a successful build"
+            statusBuildLabel.stringValue = L("SyncTeX needs a successful build")
             return
         }
         let stagingRoot = lastBuildResult?.stagingDirectory ?? buildEngine.stagingDirectory(for: projectRoot)
@@ -975,7 +1035,7 @@ public final class MainWindowController: NSWindowController,
                     self.previewVC.highlightSyncTeXLocation(hit)
                     self.statusBuildLabel.stringValue = "SyncTeX → Page \(hit.page)"
                 } else {
-                    self.statusBuildLabel.stringValue = "SyncTeX unavailable (compile first)"
+                    self.statusBuildLabel.stringValue = L("SyncTeX unavailable (compile first)")
                 }
             }
         }
@@ -1171,7 +1231,7 @@ public final class MainWindowController: NSWindowController,
     public func editorPane(_ pane: EditorPaneViewController, didSaveDocument url: URL) {
         // The save callback already schedules a build. Ignore its matching filesystem echo.
         localSaves[url.standardizedFileURL] = FileFingerprint.capture(at: url)
-        manuscript?.record("Saved changes")
+        manuscript?.record(L("Saved changes"))
         // Only refresh sidebar if this is a brand-new .tex file not yet tracked (avoids disrupting folder state on ⌘S)
         let stdURL = url.standardizedFileURL
         if stdURL.pathExtension.lowercased() == "tex", !allTexFiles.contains(stdURL) {
@@ -1180,13 +1240,13 @@ public final class MainWindowController: NSWindowController,
             rebuildProjectIntelligenceIndex()
             scheduleWordCountRefresh()
         }
-        statusBuildLabel.stringValue = "Saved \(url.lastPathComponent)"
+        statusBuildLabel.stringValue = L("Saved %@", url.lastPathComponent)
         scheduleAutomaticBuild()
     }
 
     public func editorPane(_ pane: EditorPaneViewController, didReloadExternallyModifiedDocument url: URL) {
         if events == nil { scheduleAutomaticBuild() }
-        statusBuildLabel.stringValue = "Reloaded \(url.lastPathComponent) (updated on disk)"
+        statusBuildLabel.stringValue = L("Reloaded %@ (updated on disk)", url.lastPathComponent)
         rebuildProjectIntelligenceIndex()
         scheduleWordCountRefresh()
     }
@@ -1229,7 +1289,7 @@ public final class MainWindowController: NSWindowController,
                     self.statusBuildLabel.stringValue = "Installed \(res.installedPackages.joined(separator: ", ")) — recompiling..."
                     self.startCompilation()
                 } else {
-                    self.statusBuildLabel.stringValue = "Package install failed (check Build Log)"
+                    self.statusBuildLabel.stringValue = L("Package install failed (check Build Log)")
                 }
             }
         }
@@ -1240,7 +1300,7 @@ public final class MainWindowController: NSWindowController,
     public func previewPane(_ pane: PreviewPaneViewController, didRequestInverseSync page: Int, xTopLeft: CGFloat, yTopLeft: CGFloat) {
         guard let root = projectRootURL, let main = mainTexURL else { return }
         guard lastBuildResult?.success != false else {
-            statusBuildLabel.stringValue = "SyncTeX needs a successful build"
+            statusBuildLabel.stringValue = L("SyncTeX needs a successful build")
             return
         }
         let stagingRoot = lastBuildResult?.stagingDirectory ?? buildEngine.stagingDirectory(for: root)
@@ -1269,7 +1329,7 @@ public final class MainWindowController: NSWindowController,
                     self.editorVC.openFile(hit.fileURL,line:hit.line)
                     self.statusBuildLabel.stringValue = "SyncTeX → \(hit.fileURL.lastPathComponent):\(hit.line)"
                 } else {
-                    self.statusBuildLabel.stringValue = "SyncTeX inverse search unavailable (compile first)"
+                    self.statusBuildLabel.stringValue = L("SyncTeX inverse search unavailable (compile first)")
                 }
             }
         }
@@ -1279,19 +1339,28 @@ public final class MainWindowController: NSWindowController,
 
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard confirmLeavingProject() else { return false }
-        finishManuscriptHistory()
-        editorVC.closeAllTabs()
-        return true
+        if UserDefaults.standard.bool(forKey: "quitOnClose") {
+            finishManuscriptHistory()
+            editorVC.closeAllTabs()
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+            return true
+        }
+        // Keep the editor, undo stack and preview available for a Dock reopen.
+        if editorVC.hasUnsavedChanges { editorVC.discardDirtyTabs() }
+        manuscript?.hidePanel()
+        codex?.hidePanel()
+        sender.orderOut(nil)
+        return false
     }
 
     func confirmLeavingProject() -> Bool {
         if editorVC.hasUnsavedChanges {
             let alert = NSAlert()
-            alert.messageText = "You have unsaved changes."
-            alert.informativeText = "Do you want to save all modified files before leaving this project?"
-            alert.addButton(withTitle: "Save All")
-            alert.addButton(withTitle: "Discard Changes")
-            alert.addButton(withTitle: "Cancel")
+            alert.messageText = L("You have unsaved changes.")
+            alert.informativeText = L("Do you want to save all modified files before leaving this project?")
+            alert.addButton(withTitle: L("Save All"))
+            alert.addButton(withTitle: L("Discard Changes"))
+            alert.addButton(withTitle: L("Cancel"))
             let response = alert.runModal()
             if response == .alertThirdButtonReturn { return false }
             if response == .alertFirstButtonReturn {
@@ -1344,6 +1413,6 @@ extension MainWindowController {
         editorVC.checkOpenTabsForExternalChanges()
         previewVC.checkExternalChanges()
         refreshProjectTree()
-        statusBuildLabel.stringValue = "Updated saved files · Recompile to refresh the PDF"
+        statusBuildLabel.stringValue = L("Updated saved files · Recompile to refresh the PDF")
     }
 }
