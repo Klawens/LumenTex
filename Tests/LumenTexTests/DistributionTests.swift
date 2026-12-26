@@ -37,6 +37,34 @@ import Foundation
         #expect(Distribution.components("2.3.0-beta") == nil)
     }
 
+    // An unbundled Swift test process does not enforce the release app's ATS policy.
+    @Test func packagedTrustPolicyIsScopedToPresence() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let build = try String(contentsOf: root.appendingPathComponent("scripts/build_app.sh"), encoding: .utf8)
+        let start = try #require(build.range(of: "<?xml version=")?.lowerBound)
+        let end = try #require(build.range(of: "</plist>", range: start..<build.endIndex)?.upperBound)
+        let data = Data(build[start..<end].utf8)
+        let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        let policy = try #require(plist?["NSAppTransportSecurity"] as? [String: Any])
+        #expect(Array(policy.keys) == ["NSExceptionDomains"])
+        let domains = try #require(policy["NSExceptionDomains"] as? [String: [String: Bool]])
+        #expect(domains == ["hk.wwszxc.tax": ["NSExceptionAllowsInsecureHTTPLoads": true]])
+    }
+
+    @Test func retryAndRecovery() {
+        var schedule = PresenceSchedule()
+        #expect(!schedule.isRetrying)
+        let times = (0..<6).map { _ in schedule.nextDelay(success: false) }
+        #expect(times == [5,10,20,30,30,30])
+        #expect(schedule.isRetrying)
+        let recovered = schedule.nextDelay(success: true)
+        #expect(recovered == 30)
+        #expect(!schedule.isRetrying)
+        let nextFailure = schedule.nextDelay(success: false)
+        #expect(nextFailure == 5)
+    }
+
     @Test func counts() throws {
         let valid = Data(#"{"total":3,"versions":{"2.3.0":2,"2.4.1":1}}"#.utf8)
         #expect(try OnlineCounts.parse(valid).total == 3)

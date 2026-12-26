@@ -2,6 +2,10 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Version 2.3.1
+
+The packaged Mac application now uses the same pinned HTTPS connection as the development build. Only the statistics host has a custom trust exception. Connections must still match the pinned certificate, host and port. If a request fails the status switches to **Reconnecting…**. Retries wait 5, 10, 20 and then 30 seconds. Click the indicator and choose **Retry now** between attempts. A successful request resets the interval to 30 seconds. Disabling sharing cancels the retry schedule.
+
 ## Version 2.3.0
 
 - Choose a language with the globe in the lower left. Switching the interface leaves source, TeX output and Codex messages intact. Some technical messages remain in English.

@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>A LaTeX editor for writing, reviewing and preparing research papers.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.0/LumenTex-2.3.0-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.0/LumenTex-2.3.0-Windows-x64.zip"><strong>Windows x64 preview ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.0">What's new in 2.3.0</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.1/LumenTex-2.3.1-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.1/LumenTex-2.3.1-Windows-x64.zip"><strong>Windows x64 preview ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.1">What's new in 2.3.1</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -18,6 +18,8 @@
 <p align="center"><a href="docs/images/workspace-dark.png">Nature Observatory</a> &nbsp; / &nbsp; <a href="docs/images/workspace-light.png">Nature Editorial</a></p>
 
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
+
+**2.3.1 fix** · Restores online counts in packaged macOS builds. Both platforms now retry automatically after a failed heartbeat. Click the status to retry manually.
 
 **New in 2.3.0** · Choose English, Simplified Chinese, Japanese, Korean or German from the globe. Couple editor and PDF scrolling, see active sessions by version or turn off sharing from the status bar. Check for updates at launch, hourly or manually. Closing the window prompts for unsaved edits and keeps the app available.
 

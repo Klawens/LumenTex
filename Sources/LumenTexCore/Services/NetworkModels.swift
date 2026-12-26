@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum Distribution {
-    public static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.0"
+    public static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.1"
     public static let releases = URL(string: "https://github.com/Klawens/LumenTex/releases/latest")!
     public static let metadata = URL(string: "https://api.github.com/repos/Klawens/LumenTex/releases/latest")!
     public static let interval: TimeInterval = 3600
@@ -67,5 +67,18 @@ public struct OnlineCounts: Decodable {
               value.versions.allSatisfy({ Distribution.components($0.key) != nil && (1...50000).contains($0.value) }),
               value.versions.values.reduce(0,+) == value.total else { throw URLError(.badServerResponse) }
         return value
+    }
+}
+
+/// Heartbeats normally arrive three times per server TTL. After an interruption
+/// retry sooner, without allowing repeated failures to generate a request storm.
+public struct PresenceSchedule {
+    private var delay: TimeInterval = 0
+    public init() {}
+    public var isRetrying: Bool { delay != 0 }
+
+    public mutating func nextDelay(success: Bool) -> TimeInterval {
+        delay = success ? 0 : min(30, max(5, delay * 2))
+        return success ? 30 : delay
     }
 }

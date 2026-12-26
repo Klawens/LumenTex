@@ -109,7 +109,9 @@ Zoom|缩放|ズーム|확대/축소|Zoomen
 No Recent Projects|无最近项目|最近の項目なし|최근 프로젝트 없음|Keine letzten Projekte
 Language|界面语言|表示言語|화면 언어|Sprache
 %@ online|%@ 人在线|%@ 人オンライン|%@명 접속 중|%@ online
-Online —|在线 —|オンライン —|접속 —|Online —
+Connecting…|连接中…|接続中…|연결 중…|Verbinde …
+Reconnecting…|正在重连…|再接続中…|다시 연결 중…|Verbinde erneut …
+Retry now|立即重试|今すぐ再試行|지금 재시도|Jetzt erneut versuchen
 Offline|已停用|オフ|꺼짐|Deaktiviert
 Online by version|各版本在线人数|バージョン別の接続数|버전별 접속자|Online nach Version
 No connection|无法连接|接続できません|연결 안 됨|Keine Verbindung

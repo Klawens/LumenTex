@@ -396,6 +396,8 @@ class Window(QMainWindow):
         self.setMinimumSize(840, 530)
         self.root = self.stage = self.pdfpath = self.stop = self.roles = None
         self.stats = None
+        self.retry_delay = 0
+        self.pulse_active = False
         self.linked = prefs.value("link", False, bool)
         self.guard = False
         self.tokens = uuid.uuid4().hex
@@ -542,10 +544,12 @@ class Window(QMainWindow):
         self.tray.show()
         self.translate()
         self.paint_theme()
-        self.repeat(30000, self.pulse)
+        self.pulse_timer = QTimer(self)
+        self.pulse_timer.setSingleShot(True)
+        self.pulse_timer.timeout.connect(self.pulse)
         self.repeat(3600000, self.latest)
         self.repeat(8000, self.external)
-        QTimer.singleShot(300, self.pulse)
+        self.pulse_timer.start(300)
         QTimer.singleShot(1200, self.latest)
         last = prefs.value("recent", "")
         if last and Path(last).is_dir():
@@ -1288,24 +1292,31 @@ class Window(QMainWindow):
         pdf.load(path)
 
     def pulse(self):
+        if self.pulse_active or not prefs.value("share", True, bool):
+            return
+        self.pulse_timer.stop()
         token = self.tokens
-        if prefs.value("share", True, bool):
+        self.pulse_active = True
 
-            def received(groups):
-                if self.tokens == token:
-                    self.stats = groups
-                    self.refresh_count()
+        def received(groups):
+            if self.tokens == token:
+                self.pulse_active = False
+                self.stats = groups
+                self.retry_delay = 0 if groups is not None else min(30, max(5, self.retry_delay * 2))
+                self.refresh_count()
+                self.pulse_timer.start((self.retry_delay or 30) * 1000)
 
-            worker.run(lambda: svc.pulse(token), received, lambda _: received(None))
+        worker.run(lambda: svc.pulse(token), received, lambda _: received(None))
 
     def refresh_count(self):
         enabled = prefs.value("share", True, bool)
+        pending = "Reconnecting…" if self.retry_delay else "Connecting…"
         self.online.setText(
             "●  "
             + (
                 tr("%@ online", sum(self.stats.values()))
                 if self.stats is not None
-                else tr("Online —" if enabled else "Offline")
+                else tr(pending if enabled else "Offline")
             )
         )
         self.online.setStyleSheet(
@@ -1318,6 +1329,8 @@ class Window(QMainWindow):
         m.addAction(tr("Online by version")).setEnabled(False)
         for v, n in sorted((self.stats or {}).items(), reverse=True):
             m.addAction("v" + v + "     " + str(n)).setEnabled(False)
+        if self.retry_delay and not self.pulse_active:
+            m.addAction(tr("Retry now"), self.pulse)
         m.addSeparator()
         m.addAction(tr("Version and random session only · 90 s")).setEnabled(False)
         action = m.addAction(tr("Share online status"))
@@ -1326,6 +1339,9 @@ class Window(QMainWindow):
         if m.exec(self.online.mapToGlobal(self.online.rect().topLeft())) == action:
             prefs.setValue("share", action.isChecked())
             self.tokens = uuid.uuid4().hex
+            self.pulse_timer.stop()
+            self.pulse_active = False
+            self.retry_delay = 0
             self.stats = None
             self.refresh_count()
             self.pulse()
