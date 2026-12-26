@@ -1,0 +1,161 @@
+# LumenTex user guide
+
+[Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
+
+## Ask Codex
+
+Select LaTeX source and press **⌘K**, right-click **Ask Codex**, or use the **Manuscript** menu. With no selection, the panel starts at the current paragraph. Use the scope picker for a section, the current file, or the whole paper. Click the eye to inspect the source before pressing **⌘Return**. The refresh button captures a new selection.
+
+### Connect a conversation
+
+Install the official Codex CLI and sign in on this Mac. The app uses the local [Codex App Server](https://learn.chatgpt.com/docs/app-server) over standard input and output. Use **Choose CLI** if your installation is outside the usual locations. The integration was tested with Codex CLI 0.154.0.
+
+- **Continue** is the default. Select an idle conversation by name or paste its ID. Each request and structured response becomes part of that conversation. Avoid sending from the desktop and LumenTex at the same time. A server may not report work in a separate client.
+- **Branch** copies context into a separate thread at first send and reuses that branch. **New conversation** creates a fresh thread at first send.
+- **Remember for this project** stores conversation IDs and the mode in local preferences. Use **Manuscript → Connect Codex Conversation → Unlink** to forget the binding. This leaves the Codex conversation intact.
+- LumenTex requests a read-only session with approvals disabled. Session settings may carry over to subsequent turns. When the saved model is unavailable in the CLI model list, LumenTex requests the account default. Use Branch to keep the original thread separate.
+
+### Propose and review
+
+Sending uses your Codex account and its usage allowance. Requests include the instruction, relative source names and selected text, including current edits. Existing Codex context still applies. Whole paper requires confirmation and follows literal project-local TeX inputs, includes and subfiles from the main file. It excludes figures and bibliographies. The source limit is 150 UTF-8 TeX files and 240,000 UTF-16 units per request. The model context limit can be lower.
+
+The panel expands as Codex replies. Inspect the original and proposed wording, step through suggestions or follow up in the same conversation. **Preview PDF** compiles a temporary project copy with pending edits. It leaves the published PDF alone. Use trusted projects and inspect suggested commands before compiling. Projects depending on symlinks, shell escape or custom latexmk configuration may need a normal build.
+
+**Accept** applies a suggestion to the relevant editor buffer. **Reject** discards it. Use **All** for batch decisions. Save the current tab with **⌘S** or all edited tabs with **⌥⌘S**. Ambiguous, overlapping or stale replacements are blocked. If a document changes while you wait, refresh the selection and request a new edit.
+
+## Editorial workspace
+
+Nature Observatory is the default dark theme. Existing theme choices are preserved. The half-circle toolbar button switches the window between Nature Editorial and Nature Observatory. Choose Auto in the theme menu to follow macOS.
+
+Files and Outline share the sidebar. When both lists fit, both expand. When space is limited, select one heading to expand its list and collapse the other. Resizing back restores both lists automatically. Short windows use the Files and Outline switcher. Review, History, References and Inspector are also available from the Manuscript menu.
+
+## Sidebar navigation
+
+The red **MAIN** icon follows the selected TeX entry point, regardless of filename. LumenTex follows literal `\input`, `\include` and `\subfile` paths to find **REF** bibliographies (purple) and **FIG** folders (green). It recognizes common BibTeX and biblatex commands, `\graphicspath` and paths in `\includegraphics`. Right-click a bibliography or folder to override a marker for the current main file or reset it to automatic detection. These choices stay on this Mac and do not change LaTeX source.
+
+From 96 to 155 points the sidebar retains filenames and stacks markers below them. Below 96 points the sidebar keeps **MAIN**, **REF** and **FIG** badges under their icons. Other controls use icons only. Drag down to 52 points for the narrowest layout. The top icons open Files and Outline menus. Click a colored shortcut to open its target, or choose from a menu for multiple targets and folder contents. Hover for a path, or right-click a shortcut to change its destination.
+
+## Manuscript review and history
+
+Open a dedicated paper folder, save your changes, then choose **Manuscript → Review** (⌥⌘R). Select **Start History** once per project to use the saved files as the first review baseline. Start history before asking another editor to make changes. The regular editing and preview panes stay in place.
+
+- **Review** shows changes to saved files since the last accepted version. Click Locate to jump to source, or filter for changed numbers. Accept updates the review baseline. Reject reverts the selected change on disk after confirmation. Rejecting an added file moves it to the Trash. Review compares contiguous line edits and highlights changed words. Matching table rows and paragraphs ending in `\par` can be reviewed separately. Whole-file comparisons cover binary and non-UTF-8 files. Formula rendering is optional and works best with self-contained math.
+- **History** keeps snapshots of saved project files, including local figures. Successful builds also capture staged inputs, the main file, the engine and the resulting PDF. Use Milestone to name a version. Browse files, compare an older text file against disk, restore individual changes or restore inputs together. Restoring inputs leaves new files in place and excludes the selected revision's main PDF. Recompile after restoring. A recovery milestone precedes file changes. Inspect that milestone if an interrupted multi-file operation needs recovery.
+- **PDF comparison** shows two saved editions of the same main document. Page numbers are aligned by position. The changed-page list uses rendered pixels and page geometry, so reflow can affect subsequent pages. An on-disk snapshot can contain an earlier PDF. Use successful build versions when matching source to output matters.
+- **References** lists citation contexts and definitions across saved TeX and BibTeX files. Filter missing, duplicate, unused or incomplete entries, rename recognized keys or append an entry to a UTF-8 bibliography. Import DOI also accepts pasted BibTeX. Only an explicit DOI lookup sends the entered identifier to Crossref.
+- **Inspector** checks common references, labels, file paths, placeholders and box warnings from the last build. Numbers groups common metric values and sample counts with their source lines for human review. PDF lists page size, possible blank pages, font resources and raster dimensions. The scan includes inactive files and uses syntax patterns. Macros, alternative paths or differences between experimental settings may require manual interpretation.
+
+History lives under `~/Library/Application Support/LumenTex/History/`, keyed by project path. Files with identical content share one local copy per project. History retains the newest 60 automatic versions, the newest 10 successful builds, named and recovery milestones, and the review baseline. Moving a project starts a separate history. Hidden files, symbolic links, external dependencies and unsaved buffers are excluded. The archive includes common TeX sources, bibliography files, local styles, images, PDFs, fonts, text and tabular data. Keep an independent backup of the entire project.
+
+## Automatic builds
+
+Turn on **Auto-compile on save and external changes** in Settings. Automatic builds keep the current preview tab selected. If you are reading the main PDF, it refreshes in place. A failed build opens Issues or Build Log. The next automatic build dismisses a drawer opened for that failure. A log you opened yourself stays visible. Use **⇧⌘Y** to inspect the log at any time.
+
+- Consecutive changes are coalesced. An updated input supersedes a running automatic build. Save outstanding edits before automatic compilation resumes.
+- macOS file events monitor the project. Background indexing reuses unchanged citation and label records. Outline extraction, fold analysis and edit-time syntax matching run off the main thread. Local TeX edits update the affected lines, with a full refresh for spanning expressions.
+- The direct TeX engines reuse successful local bibliography output when the control data, project bibliography inputs and output signature match. Use Clean & Recompile after changes to system-wide styles or bibliography databases.
+
+- Save, quit and project switching check for unsaved edits and write failures. If a file changed on disk, save a separate copy or reload it.
+- Only successful builds publish a PDF. Use **Build → Preview Failed Build PDF** to inspect partial output in a separate tab.
+- Clean & Recompile resets the staging directory only. Explicit residual cleanup asks for confirmation and preserves bibliography output, index styles and backups.
+
+## Editor and build features
+
+- **iCloud Drive & Google Drive Shadow Compilation**
+  - Incrementally mirrors your project into an ASCII-only, symbol-free local staging cache (`~/Library/Caches/LumenTex/builds/`), reducing build issues caused by `~` (`com~apple~CloudDocs`), spaces (`My Drive`), `@`, `#`, or cloud sync file locks.
+  - Requests downloads for evicted iCloud files, remaps compiler errors and SyncTeX paths back to your real project folder, and atomically copies **only the compiled `.pdf`** back so your cloud folder stays spotless.
+- **Multi-Engine & Bibliography Pipeline + 1-Click `tlmgr` Installer**
+  - Supports `pdflatex`, `xelatex`, `lualatex` (with automatic `bibtex` / `biber` and multi-pass rerun detection), `latexmk`, and `tectonic`.
+  - Automatically discovers TeX Live (`~/texlive/<year>/bin/...`, `/Library/TeX/texbin`, `/usr/local/texlive`, TinyTeX, Homebrew, and login-shell `PATH`), plus a custom TeX binary directory option in Settings (`⌘,`).
+  - Detects missing `.sty`/`.cls` packages in build logs and offers a **1-click Install via `tlmgr` & Recompile** button directly in the Issues panel.
+  - **Clean Residual Build Files (`⇧⌘K`)** asks for confirmation, then removes the shadow cache and matching `.aux`/`.log`/`.fdb_latexmk`/`.fls`/`.synctex.gz` files while preserving `.tex`, `.bib`, `.pdf`, `.sty`, `.cls`, and figures.
+- **Editorial Source Editor (Left Pane)**
+  - Multi-tab source editing with a slim custom line-number gutter, **code folding** (`\section`, `\subsection`, `\begin{...}...\end{...}`), matching bracket & `\begin`/`\end` highlighting, inline error/warning gutter markers, and async **LaTeX-aware spell checking**.
+  - **Smart Autocomplete (`⌃Space` or automatic)** for LaTeX commands, `\cite{...}` keys from your `.bib` files (with author/year/title previews), `\ref{...}` / `\eqref{...}` labels across the project, `\includegraphics{...}` figure paths, `\input{...}` files, and `\begin{...}` environments—plus auto-closing brackets/math delimiters and automatic `\end{env}` insertion.
+  - **Live Equation Hover Preview (`⌥⌘P` or hover)** renders `$...$`, `\[...\]`, `\begin{equation}`, and `\begin{align}` popovers with your own preamble macros without a full recompile.
+  - Syntax highlighting for `.tex`/`.sty`/`.cls`, `.bib`, `.log`/`.aux`, `.md`, `.py`, `.json`, `.yaml`, and `.sh`.
+  - Inline **Find (`⌘F`)** & **Find & Replace (`⌥⌘F`)** with case-sensitivity, regex, live match counter, and `⌘G`/`⇧⌘G` iteration.
+- **PDF & Figure Viewer (Right Pane)**
+  - Native Retina `PDFKit` viewer that preserves scroll position and zoom level across recompiles.
+  - Open project figures (`.png`, `.jpg`, `.svg`, `.pdf`, `.webp`, `.tiff`, etc.) in right-pane tabs alongside the compiled PDF.
+  - Full-document **PDF Search (`⌘F` when focused, or `⇧⌘F`)** with match highlights, counter, and `Enter` / `⌘G` / `⇧⌘G` iteration.
+  - **Bidirectional SyncTeX:** `⌘+Click` in the PDF jumps straight to the matching `.tex` line; `⌘J` (or `⌘+Click` in the editor) jumps forward and highlights the target location in the PDF—backed by both the `synctex` CLI and a built-in native Swift `.synctex.gz` parser.
+- **Editorial Studio (Themes & Typography)**
+  - Top-right live-swatch **Editorial Studio** featuring 8 curated themes with live miniature manuscript previews (**Light:** *Nature Editorial*, *Apple Crisp White*, *Solarized Ivory*, *Catppuccin Latte*; **Dark:** *Nature Observatory*, *Tokyo Night*, *Catppuccin Mocha*, *Nord Polar*; plus *Auto (macOS)*).
+  - Independent **Manuscript Font** (*Charter Serif*, *Apple New York Serif*, *SF Mono*, *Menlo*, *Georgia*, *PT Mono*) and **Interface Font** (*Editorial Serif* / *Apple Sans*) with live adjustable sizes.
+  - Live LaTeX-aware **Word Count** in the status bar showing both **Selection** and **Whole Paper** (recursively following `\input`/`\include`).
+  - **Symbols & Snippets Picker (`∑`, `⌥⌘I`)** for Greek letters, math operators, and ready-made Figure, Booktabs Table, Subfigure, Equation, Align, Matrix, and Theorem/Proof templates.
+
+---
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| ⌘K | Ask Codex |
+| ⌘Return | Send from the Codex panel |
+| `⌘O` | Open LaTeX Project Folder or File |
+| `⌘B` | Compile / Stop |
+| `⌥⌘B` | Clean & Recompile |
+| `⇧⌘K` | Clean Residual Build Files (`.aux`, `.log`, `.fdb_latexmk`, cache) |
+| `⌘F` | Find in Active Pane (Left Editor or Right PDF) |
+| `⌥⌘F` | Find & Replace in Source |
+| `⇧⌘F` | Find in PDF |
+| `⌘G` / `⇧⌘G` | Next / Previous Search Match |
+| `⌘J` | Jump to PDF (SyncTeX Forward Search) |
+| `⌘+Click` (PDF) | Jump to Source Line (SyncTeX Inverse Search) |
+| `⌥⌘I` | Symbols & Snippets Picker (`∑`) |
+| `⌥⌘P` | Preview Equation at Cursor |
+| `⌃Space` | Trigger Autocomplete |
+| `⌥⌘[` | Toggle Code Fold at Cursor |
+| `⌘S` / `⇧⌘S` / `⌥⌘S` | Save / Save As / Save All |
+| `⌘Z` / `⇧⌘Z` | Undo / Redo |
+| `⌘/` | Toggle Comment (`% `) |
+| `⌘L` | Go to Line |
+| `⇧⌘L` | Toggle Project Sidebar |
+| `⇧⌘Y` | Toggle Build Issues & Log Drawer |
+| `⌘,` | Settings |
+
+---
+
+## Requirements for building from source
+
+- **macOS 14.0+** (Apple Silicon or Intel)
+- **Swift 6.0+** (Xcode Command Line Tools—no full Xcode installation required)
+- A TeX distribution such as **TeX Live**, **MacTeX**, **BasicTeX**, **TinyTeX**, or **Tectonic**
+
+---
+
+## Build and test
+
+```zsh
+# Run the Swift Testing suite
+swift test
+
+# Build and package the standalone LumenTex.app bundle
+chmod +x scripts/build_app.sh
+./scripts/build_app.sh
+
+# Launch the app
+open LumenTex.app
+```
+
+---
+
+## Project Structure
+
+```text
+LumenTex/
+├── Package.swift
+├── Resources/
+│   └── AppIconSource.jpg
+├── Sources/
+│   ├── LumenTexCore/        # Models, ShadowBuildEngine, SyncTeX, SyntaxHighlighter,
+│   │                        # LaTeXIntelligence, WordCounter, SpellChecker, EquationPreview
+│   └── LumenTex/            # Native AppKit UI (MainWindow, Sidebar, Editor, Preview,
+│                            # Editorial Studio, Autocomplete, Symbols, Settings)
+├── Tests/
+│   └── LumenTexTests/       # Swift Testing unit suite
+└── scripts/
+    └── build_app.sh         # Release build, Retina .icns generation, and code signing
+```
