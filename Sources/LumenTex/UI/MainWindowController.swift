@@ -44,6 +44,7 @@ public final class MainWindowController: NSWindowController,
     private let appearancePopoverVC = AppearancePopoverController()
     private let indexQueue = DispatchQueue(label: "com.lumentex.index", qos: .utility)
     private var wordCountDebounce: DispatchWorkItem?
+    private var externalSyncTimer: Timer?
     private var cachedWholePaperWords: Int = 0
 
     // Status bar
@@ -83,6 +84,7 @@ public final class MainWindowController: NSWindowController,
         setupSplitLayout()
         setupToolbar()
         observeCursorChanges()
+        startExternalFileMonitoring()
     }
 
     @available(*, unavailable)
@@ -91,7 +93,32 @@ public final class MainWindowController: NSWindowController,
     }
 
     deinit {
+        externalSyncTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
+    }
+
+    private func startExternalFileMonitoring() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(checkForExternalChanges),
+            name: NSWindow.didBecomeKeyNotification,
+            object: window
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(checkForExternalChanges),
+            name: NSApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        externalSyncTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            self?.checkForExternalChanges()
+        }
+    }
+
+    @objc private func checkForExternalChanges() {
+        guard !isCompiling, window?.isVisible == true else { return }
+        editorVC.checkOpenTabsForExternalChanges()
+        previewVC.checkExternalChanges()
     }
 
     private func setupSplitLayout() {
@@ -920,6 +947,12 @@ public final class MainWindowController: NSWindowController,
             compileOnSaveDebounce = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
         }
+    }
+
+    public func editorPane(_ pane: EditorPaneViewController, didReloadExternallyModifiedDocument url: URL) {
+        statusBuildLabel.stringValue = "Reloaded \(url.lastPathComponent) (updated on disk)"
+        rebuildProjectIntelligenceIndex()
+        scheduleWordCountRefresh()
     }
 
     public func editorPane(_ pane: EditorPaneViewController, didRequestForwardSync url: URL, line: Int) {

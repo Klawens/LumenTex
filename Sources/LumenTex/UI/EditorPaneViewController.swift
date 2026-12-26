@@ -5,6 +5,8 @@ public final class EditorDocumentTab {
     public var url: URL
     public var content: String
     public var savedContent: String
+    public var lastDiskFingerprint: FileFingerprint?
+    public var lastPromptedFingerprint: FileFingerprint?
     public var selectedRange: NSRange = NSRange(location: 0, length: 0)
     public var scrollOrigin: NSPoint = .zero
     public var kind: FileKind { FileKind.detect(for: url) }
@@ -14,12 +16,14 @@ public final class EditorDocumentTab {
         self.url = url.standardizedFileURL
         self.content = content
         self.savedContent = content
+        self.lastDiskFingerprint = FileFingerprint.capture(at: self.url)
     }
 }
 
 public protocol EditorPaneDelegate: AnyObject {
     func editorPane(_ pane: EditorPaneViewController, didChangeActiveDocument url: URL?, content: String)
     func editorPane(_ pane: EditorPaneViewController, didSaveDocument url: URL)
+    func editorPane(_ pane: EditorPaneViewController, didReloadExternallyModifiedDocument url: URL)
     func editorPane(_ pane: EditorPaneViewController, didRequestForwardSync url: URL, line: Int)
     func editorPane(_ pane: EditorPaneViewController, didSelectDiagnostic diagnostic: BuildDiagnostic)
     func editorPane(_ pane: EditorPaneViewController, didRequestInstallMissingPackages files: [String])
@@ -77,6 +81,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private var highlightDebounceWorkItem: DispatchWorkItem?
     private var analysisDebounceWorkItem: DispatchWorkItem?
     private var isProgrammaticTextChange = false
+    private var isShowingExternalConflictPrompt = false
 
     // Project intelligence & popovers
     private var bibEntries: [BibEntry] = []
@@ -713,6 +718,8 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
                 try tab.content.write(to: url, atomically: true, encoding: .utf8)
                 tab.url = url.standardizedFileURL
                 tab.savedContent = tab.content
+                tab.lastDiskFingerprint = FileFingerprint.capture(at: tab.url)
+                tab.lastPromptedFingerprint = nil
                 self.textView.fileKind = tab.kind
                 self.applySyntaxHighlightingNow()
                 self.rebuildTabBar()
@@ -749,10 +756,101 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         do {
             try tab.content.write(to: tab.url, atomically: true, encoding: .utf8)
             tab.savedContent = tab.content
+            tab.lastDiskFingerprint = FileFingerprint.capture(at: tab.url)
+            tab.lastPromptedFingerprint = nil
             return true
         } catch {
             NSAlert(error: error).runModal()
             return false
+        }
+    }
+
+    // MARK: - External File Change Detection & Auto-Reload
+
+    public func checkOpenTabsForExternalChanges() {
+        guard !isShowingExternalConflictPrompt else { return }
+        if let active = activeTab {
+            active.content = textView.string
+        }
+
+        for (idx, tab) in openTabs.enumerated() {
+            let action = ExternalChangeEvaluator.evaluate(
+                url: tab.url,
+                lastKnownFingerprint: tab.lastDiskFingerprint,
+                lastPromptedFingerprint: tab.lastPromptedFingerprint,
+                savedContent: tab.savedContent,
+                isDirty: tab.isDirty
+            )
+
+            switch action {
+            case .unchanged:
+                // Refresh fingerprint if timestamp changed but content stayed identical
+                if let fp = FileFingerprint.capture(at: tab.url), !tab.isDirty {
+                    tab.lastDiskFingerprint = fp
+                }
+
+            case .reloadSilently(let newContent, let fp):
+                applyExternalReload(to: tab, tabIndex: idx, newContent: newContent, fingerprint: fp)
+
+            case .promptConflict(let newContent, let fp):
+                tab.lastPromptedFingerprint = fp
+                promptExternalConflict(for: tab, tabIndex: idx, newContent: newContent, fingerprint: fp)
+                return // Show one conflict sheet at a time
+            }
+        }
+    }
+
+    private func applyExternalReload(to tab: EditorDocumentTab, tabIndex: Int, newContent: String, fingerprint: FileFingerprint) {
+        tab.content = newContent
+        tab.savedContent = newContent
+        tab.lastDiskFingerprint = fingerprint
+        tab.lastPromptedFingerprint = nil
+
+        if tabIndex == activeTabIndex {
+            let savedScroll = editorScrollView.contentView.bounds.origin
+            let savedSel = textView.selectedRange()
+
+            isProgrammaticTextChange = true
+            textView.string = newContent
+            applySyntaxHighlightingNow()
+            let len = (newContent as NSString).length
+            let clampedLoc = min(savedSel.location, len)
+            let clampedLen = min(savedSel.length, max(0, len - clampedLoc))
+            textView.setSelectedRange(NSRange(location: clampedLoc, length: clampedLen))
+            editorScrollView.contentView.scroll(to: savedScroll)
+            editorScrollView.reflectScrolledClipView(editorScrollView.contentView)
+            refreshFoldRegionsAndDecorations()
+            syncTextContainerWidth()
+            gutterView.invalidate()
+            isProgrammaticTextChange = false
+
+            delegate?.editorPane(self, didChangeActiveDocument: tab.url, content: newContent)
+        }
+
+        rebuildTabBar()
+        delegate?.editorPane(self, didReloadExternallyModifiedDocument: tab.url)
+    }
+
+    private func promptExternalConflict(for tab: EditorDocumentTab, tabIndex: Int, newContent: String, fingerprint: FileFingerprint) {
+        guard let win = view.window else { return }
+        isShowingExternalConflictPrompt = true
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "\"\(tab.url.lastPathComponent)\" was modified outside LumenTex"
+        alert.informativeText = "This file has unsaved edits in LumenTex and a newer version was saved on disk. Reloading will replace your unsaved changes."
+        alert.addButton(withTitle: "Reload from Disk")
+        alert.addButton(withTitle: "Keep My Changes")
+
+        alert.beginSheetModal(for: win) { [weak self] response in
+            guard let self = self else { return }
+            self.isShowingExternalConflictPrompt = false
+            if response == .alertFirstButtonReturn {
+                self.applyExternalReload(to: tab, tabIndex: tabIndex, newContent: newContent, fingerprint: fingerprint)
+            } else {
+                // Remember disk fingerprint so we don't re-prompt until another external change occurs
+                tab.lastDiskFingerprint = fingerprint
+            }
         }
     }
 

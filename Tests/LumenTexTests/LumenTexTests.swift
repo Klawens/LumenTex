@@ -468,4 +468,69 @@ struct LumenTexTests {
         #expect(TexTypography.uiFont().pointSize > 9)
         #expect(TexTypography.editorialHeading().pointSize > 10)
     }
+
+    @Test("External change evaluator auto-reloads clean tabs and prompts once on dirty conflicts")
+    func externalChangeEvaluatorReloadAndConflict() throws {
+        let tempRoot = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let texFile = tempRoot.appendingPathComponent("main.tex")
+        let v1 = "\\section{Draft v1}\nInitial text.\n"
+        try v1.write(to: texFile, atomically: true, encoding: .utf8)
+        let fp1 = FileFingerprint.capture(at: texFile)
+        #expect(fp1 != nil)
+
+        // 1. No external change -> unchanged
+        let actUnchanged = ExternalChangeEvaluator.evaluate(
+            url: texFile,
+            lastKnownFingerprint: fp1,
+            lastPromptedFingerprint: nil,
+            savedContent: v1,
+            isDirty: false
+        )
+        #expect(actUnchanged == .unchanged)
+
+        // 2. External atomic write (replaces inode like VS Code / iCloud / Google Drive) on clean tab -> reloadSilently
+        let v2 = "\\section{Draft v2}\nUpdated externally from another editor!\n"
+        try v2.write(to: texFile, atomically: true, encoding: .utf8)
+        let actCleanReload = ExternalChangeEvaluator.evaluate(
+            url: texFile,
+            lastKnownFingerprint: fp1,
+            lastPromptedFingerprint: nil,
+            savedContent: v1,
+            isDirty: false
+        )
+        guard case .reloadSilently(let reloaded, let fp2) = actCleanReload else {
+            Issue.record("Expected .reloadSilently, got \(actCleanReload)")
+            return
+        }
+        #expect(reloaded == v2)
+        #expect(fp2 != fp1)
+
+        // 3. Another external write while tab is dirty -> promptConflict
+        let v3 = "\\section{Draft v3}\nSynced from Google Drive.\n"
+        try v3.write(to: texFile, atomically: true, encoding: .utf8)
+        let actConflict = ExternalChangeEvaluator.evaluate(
+            url: texFile,
+            lastKnownFingerprint: fp2,
+            lastPromptedFingerprint: nil,
+            savedContent: v2,
+            isDirty: true
+        )
+        guard case .promptConflict(let conflictText, let fp3) = actConflict else {
+            Issue.record("Expected .promptConflict, got \(actConflict)")
+            return
+        }
+        #expect(conflictText == v3)
+
+        // 4. Re-checking same conflict fingerprint does not re-prompt
+        let actNoSpam = ExternalChangeEvaluator.evaluate(
+            url: texFile,
+            lastKnownFingerprint: fp2,
+            lastPromptedFingerprint: fp3,
+            savedContent: v2,
+            isDirty: true
+        )
+        #expect(actNoSpam == .unchanged)
+    }
 }

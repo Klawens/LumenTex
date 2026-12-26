@@ -13,6 +13,7 @@ public final class PreviewTab {
     public let id = UUID()
     public var title: String
     public var url: URL?
+    public var lastDiskFingerprint: FileFingerprint?
     public let contentType: ContentType
     public var isClosable: Bool { contentType != .compiledPDF }
 
@@ -20,6 +21,9 @@ public final class PreviewTab {
         self.title = title
         self.url = url?.standardizedFileURL
         self.contentType = contentType
+        if let u = self.url {
+            self.lastDiskFingerprint = FileFingerprint.capture(at: u)
+        }
     }
 }
 
@@ -339,6 +343,7 @@ public final class PreviewPaneViewController: NSViewController {
         if let compiledTab = tabs.first {
             compiledTab.url = stdURL
             compiledTab.title = stdURL.lastPathComponent
+            compiledTab.lastDiskFingerprint = FileFingerprint.capture(at: stdURL)
         }
         rebuildTabBar()
 
@@ -754,5 +759,15 @@ public final class PreviewPaneViewController: NSViewController {
             selectTab(at: 0)
         }
         pdfView.jumpAndFlash(to: location)
+    }
+
+    /// Checks whether the currently visible PDF or figure tab was updated externally on disk and reloads it smoothly.
+    public func checkExternalChanges() {
+        guard let tab = activeTab, let url = tab.url else { return }
+        guard let currentFP = FileFingerprint.capture(at: url) else { return }
+        if currentFP != tab.lastDiskFingerprint {
+            tab.lastDiskFingerprint = currentFP
+            refreshActiveTabDisplay(preservePosition: true)
+        }
     }
 }
