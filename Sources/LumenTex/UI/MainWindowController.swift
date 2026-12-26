@@ -607,7 +607,7 @@ public final class MainWindowController: NSWindowController,
                     labels: labels,
                     figurePaths: figs,
                     texPaths: texs,
-                    customMathMacros: macros
+                    customMathMacros: macros, mainSourceURL: mainURL
                 )
             }
         }

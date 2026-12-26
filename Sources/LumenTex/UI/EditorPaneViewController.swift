@@ -100,12 +100,14 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private var figurePaths: [String] = []
     private var texPaths: [String] = []
     private var customMathMacros: String = ""
+    private var macroSourceURL: URL?
 
     private let autocompletePopup = AutocompletePopupController()
     private let equationPopover = NSPopover()
     private let equationPopoverVC = EquationPopoverController()
     private let diagnosticPopover = NSPopover()
     private var activeHoverSpan: MathSpan?
+    private var previewGeneration = 0
 
     public override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 700))
@@ -659,7 +661,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
         isProgrammaticTextChange = true
         autocompletePopup.dismiss()
-        equationPopover.close()
+        resetEquationPreview()
         textView.unfoldAll()
         textView.fileKind = tab.kind
         textView.string = tab.content
@@ -710,6 +712,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             return
         }
         if openTabs.isEmpty {
+            resetEquationPreview()
             activeTabIndex = nil
             isProgrammaticTextChange = true
             textView.string = ""
@@ -754,6 +757,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     }
 
     public func closeAllTabs() {
+        resetEquationPreview()
         openTabs.removeAll()
         activeTabIndex = nil
         isProgrammaticTextChange = true
@@ -899,6 +903,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
             isProgrammaticTextChange = true
             textView.unfoldAll()
+            resetEquationPreview()
             textView.string = newContent
             textView.undoManager?.removeAllActions()
             applySyntaxHighlightingNow()
@@ -1029,6 +1034,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     public func textDidChange(_ notification: Notification) {
         guard !isProgrammaticTextChange, let tab = activeTab else { return }
+        resetEquationPreview()
         let wasDirty = tab.isDirty
         tab.content = textView.string
         if wasDirty != tab.isDirty {
@@ -1304,13 +1310,15 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         labels: [String],
         figurePaths: [String],
         texPaths: [String],
-        customMathMacros: String
+        customMathMacros: String,
+        mainSourceURL: URL? = nil
     ) {
         self.bibEntries = bibEntries
         self.projectLabels = labels
         self.figurePaths = figurePaths
         self.texPaths = texPaths
         self.customMathMacros = customMathMacros
+        macroSourceURL = mainSourceURL?.standardizedFileURL
     }
 
     public func openUnsavedBuffers() -> [URL: String] {
@@ -1550,7 +1558,14 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         }
     }
 
+    private func resetEquationPreview() {
+        textView.resetEquationHover()
+        if activeHoverSpan != nil { handleHoverMathSpan(nil, anchorRect: .zero) }
+    }
+
     private func handleHoverMathSpan(_ span: MathSpan?, anchorRect: NSRect) {
+        previewGeneration += 1
+        let generation = previewGeneration
         guard let span = span else {
             activeHoverSpan = nil
             if equationPopover.isShown {
@@ -1568,9 +1583,15 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         let showRect = clampedRect.isEmpty ? anchorRect : clampedRect
         equationPopover.show(relativeTo: showRect, of: textView, preferredEdge: .minY)
 
-        // Merge macros from project preamble + active file preamble
-        let localMacros = LaTeXIntelligence.shared.extractCustomMathMacros(from: textView.string)
-        let combinedMacros = [customMathMacros, localMacros].filter { !$0.isEmpty }.joined(separator: "\n")
+        // Prefer the open buffer over its disk snapshot, including unsaved macro changes.
+        let intel = LaTeXIntelligence.shared
+        let localMacros = intel.extractCustomMathMacros(from: textView.string)
+        var combinedMacros = localMacros
+        if activeTab?.url.standardizedFileURL != macroSourceURL {
+            let main = openTabs.first { $0.url.standardizedFileURL == macroSourceURL }
+            let projectMacros = main.map { intel.extractCustomMathMacros(from: $0.content) } ?? customMathMacros
+            combinedMacros = projectMacros + "\n" + localMacros
+        }
 
         EquationPreviewService.shared.renderPreview(
             for: span,
@@ -1578,7 +1599,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             isDarkTheme: theme.isDark,
             customTeXBinPath: AppSettings.shared.customTeXBinPath
         ) { [weak self] result in
-            guard let self = self, self.activeHoverSpan == span else { return }
+            guard let self, self.previewGeneration == generation else { return }
             switch result {
             case .success(let img):
                 self.equationPopoverVC.showImage(img)

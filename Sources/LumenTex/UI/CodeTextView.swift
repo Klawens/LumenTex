@@ -487,10 +487,17 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
 
     public override func cancelOperation(_ sender: Any?) {
         onDismissAutocomplete?()
+        resetEquationHover()
         onHoverMathSpan?(nil, .zero)
     }
 
     // MARK: - Hover Equation Preview
+
+    func resetEquationHover() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        lastHoveredMathSpan = nil
+    }
 
     public override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
@@ -500,8 +507,8 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
         let charIdx = characterIndexForInsertion(at: pt)
 
         if let span = LaTeXIntelligence.shared.findMathSpan(in: string, at: charIdx) {
-            if span == lastHoveredMathSpan { return }
             hoverTimer?.invalidate()
+            if span == lastHoveredMathSpan { return }
             hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
                 guard let self = self else { return }
                 self.lastHoveredMathSpan = span

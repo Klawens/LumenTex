@@ -38,7 +38,15 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     @Published var draft: CodexDraft?
     @Published var scope = CodexScope.selection
     @Published var instruction = ""
-    @Published var exchanges = [Exchange]()
+    @Published private(set) var exchanges = [Exchange]()
+    @Published private(set) var streaming: Exchange?
+    @Published private(set) var writerConflict = false
+
+    var visibleExchanges: [Exchange] { streaming.map { exchanges + [$0] } ?? exchanges }
+    var canSend: Bool {
+        !busy && !previewing && !choosing && draft != nil &&
+            !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     @Published var proposal: Proposal?
     @Published var index = 0
     @Published var notice = ""
@@ -108,10 +116,12 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         guard let panel, let screen = owner?.window?.screen ?? NSScreen.main else { return }
         let area = screen.visibleFrame.insetBy(dx:12,dy:12)
         let width = min(area.width,max(468,panel.frame.width))
-        let count = (exchanges.last?.answer.count ?? 0) + (exchanges.last?.request.count ?? 0)
-        let extra = exchanges.isEmpty ? 0 : min(224, 80 + (count / 48) * 19 + (exchanges.count-1)*56)
+        let latest = streaming ?? exchanges.last
+        let count = (latest?.answer.count ?? 0) + (latest?.request.count ?? 0)
+        let rows = exchanges.count + (streaming == nil ? 0 : 1)
+        let extra = rows > 0 ? min(224, 80 + (count / 48) * 19 + (rows-1)*56) : (busy ? 64 : 0)
         let passageHeight = selected.map { 192 + min(165, ($0.before.count + $0.after.count) / 40 * 19) } ?? 0
-        let desired = choosing ? 548 : 250 + extra + passageHeight + (notice.isEmpty ? 0 : 30)
+        let desired = choosing ? 548 : 250 + extra + passageHeight + (writerConflict ? 55 : (notice.isEmpty ? 0 : 30))
         let height = min(area.height,CGFloat(desired))
         var x = panel.frame.minX, top = panel.frame.maxY
         if reposition, let a = anchor, area.intersects(a) {
@@ -171,6 +181,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
 
     func setScope(_ value: CodexScope) {
         guard !busy, !previewing, canDiscard(), let owner else { return }
+        writerConflict = false
         scope = value
         proposal = nil
         draft = nil
@@ -185,6 +196,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
 
     func choose() {
         guard !busy, !previewing else { return }
+        writerConflict = false
         mode = binding?.mode ?? .resume
         choosing = true
         search = ""
@@ -193,7 +205,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func unlink() {
-        guard canDiscard() else { return }
+        guard !busy, !previewing, canDiscard() else { return }
         CodexBinding.store(nil,root:root)
         binding = nil
         mode = .resume
@@ -257,7 +269,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func bind(_ thread: CodexThread?) {
-        guard canDiscard() else { return }
+        guard !busy, !previewing, canDiscard() else { return }
         if let thread {
             let sameBranch = binding?.mode == .fork && mode == .fork && binding?.threadID == thread.id
             binding = CodexBinding(threadID:thread.id,mode:mode,branchID:sameBranch ? binding?.branchID : nil)
@@ -283,9 +295,11 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    func send() {
+    func send(inNewBranch: Bool = false) {
+        guard canSend, let draft, let owner else { return }
+        if inNewBranch && (!writerConflict || binding == nil) { return }
+        let target = inNewBranch ? binding?.branchFromCurrent() : binding
         let question = instruction.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !question.isEmpty, !busy, !previewing, !choosing, let draft, let owner else { return }
         let prompt: String, submitted: CodexDraft
         do {
             let buffers = owner.editorVC.openUnsavedBuffers()
@@ -295,29 +309,38 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
             if scope == .paper && !confirmWhole(submitted) { return }
             let followUp = remaining.isEmpty ? "" : "Revise the previous suggestions against the supplied source. Pending edits have not been applied."
             prompt = try submitted.prompt(instruction:question,previous:followUp)
-        } catch { notice = error.localizedDescription; return }
+        } catch {
+            writerConflict = false
+            notice = error.localizedDescription
+            resize()
+            return
+        }
         let client = CodexClient(executable:cli)
         previewWindow?.close()
-        let target = binding, project = root
+        let project = root
         request = client
         busy = true
+        writerConflict = false
         notice = ""
-        instruction = ""
-        exchanges.append(Exchange(request:question,answer:""))
+        // Leave the draft in place until Codex acknowledges turn/start.
         resize()
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let result = Result {
                 try client.send(prompt,binding:target,root:project,onThread: { linked in
                     DispatchQueue.main.async {
                         guard let self, self.request === client else { return }
+                        self.streaming = Exchange(request:question, answer:"")
+                        self.instruction = ""
                         self.binding = linked
+                        self.mode = linked.mode
                         if self.remember { CodexBinding.store(linked,root:project) }
                         if target == nil { self.conversation = String(question.prefix(60)) }
+                        self.resize()
                     }
                 },onText: { answer in
                     DispatchQueue.main.async {
                         guard let self, self.request === client else { return }
-                        self.exchanges[self.exchanges.count-1].answer = answer
+                        self.streaming?.answer = answer
                         self.resize()
                     }
                 })
@@ -326,19 +349,25 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
                 guard let self, self.request === client else { return }
                 self.request = nil
                 self.busy = false
-                do {
-                    let answer = try result.get()
-                    self.exchanges[self.exchanges.count-1].answer = answer.reply
+                var exchange = self.streaming ?? Exchange(request:question, answer:"")
+                self.streaming = nil
+                switch result {
+                case .success(let answer):
+                    exchange.answer = answer.reply
+                    self.exchanges.append(exchange)
                     if !answer.edits.isEmpty {
-                        let next = try Proposal(draft:submitted,changes:answer.edits)
-                        self.draft = submitted
-                        self.proposal = next
-                        self.index = 0
-                        self.locate()
+                        do {
+                            let next = try Proposal(draft:submitted,changes:answer.edits)
+                            self.draft = submitted
+                            self.proposal = next
+                            self.index = 0
+                            self.locate()
+                        } catch { self.notice = error.localizedDescription }
                     }
-                } catch {
+                case .failure(let error):
+                    self.writerConflict = error is CodexThreadConflict && target?.needsFork == false
                     self.notice = error.localizedDescription
-                    self.instruction = question
+                    if self.instruction.isEmpty { self.instruction = question }
                 }
                 self.resize()
                 self.focus = UUID()
@@ -348,7 +377,8 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
 
     func stop() {
         if busy || previewing { notice = L("Stopped. No new changes applied.") }
-        if busy, instruction.isEmpty { instruction = exchanges.last?.request ?? "" }
+        if busy, instruction.isEmpty { instruction = streaming?.request ?? "" }
+        streaming = nil
         request?.cancel()
         request = nil
         busy = false
@@ -356,6 +386,7 @@ final class CodexSession: NSObject, ObservableObject, NSWindowDelegate {
         candidate = nil
         previewID = UUID()
         previewing = false
+        resize()
     }
 
     func locate() {

@@ -238,6 +238,12 @@ Installing via tlmgr...|正在用 tlmgr 安装…|tlmgr で導入中…|tlmgr로
 Go to Line|跳转到行|行へ移動|줄로 이동|Gehe zu Zeile
 Enter a line number:|输入行号|行番号を入力|줄 번호 입력|Zeilennummer eingeben
 Go|跳转|移動|이동|Los
+No TeX compiler found for equation preview.|未找到可用于预览公式的 TeX 编译器。|数式用の TeX コンパイラがありません。|수식 미리보기용 TeX 컴파일러가 없습니다.|Kein TeX-Compiler für die Formelvorschau gefunden.
+Equation preview unavailable. Check the build log.|无法预览此公式，请查看编译日志。|数式を表示できません。ログを確認してください。|수식 미리보기 불가. 빌드 로그를 확인하세요.|Keine Formelvorschau. Bitte Protokoll prüfen.
+Missing preview dependency: %@|公式预览缺少 %@|プレビューに %@ が必要です|미리보기에 %@ 필요|Für die Vorschau fehlt %@
+Unknown command in preview: %@|预览无法识别命令 %@|未定義のコマンド %@|알 수 없는 명령 %@|Unbekannter Befehl in der Vorschau %@
+Unknown command in equation preview.|预览中有未定义的命令。|未定義のコマンドがあります。|정의되지 않은 명령이 있습니다.|Unbekannter Befehl in der Formelvorschau.
+Select an equation or place the cursor inside it.|请选中公式或将光标放入公式。|数式を選択するか、数式内にカーソルを置いてください。|수식을 선택하거나 수식 안에 커서를 놓으세요.|Formel auswählen oder Cursor in die Formel setzen.
 Rendering equation...|正在渲染公式…|数式を描画中…|수식 렌더링 중…|Formel wird gerendert …
 Replace|替换|置換|바꾸기|Ersetzen
 All|全部|すべて|전체|Alle
@@ -344,6 +350,13 @@ Paragraph|段落|段落|단락|Absatz
 Section|章节|節|섹션|Abschnitt
 Whole paper|全文|全文|전체 논문|Gesamter Text
 Inspect exactly which source text will be sent|预览将发送的源码|送信内容の確認|전송 내용 확인|Gesendeten Text prüfen
+This conversation is in use. Nothing was sent. Retry when it is free or send in a new branch with the same context.|对话正被占用，消息未发送。可以稍后重试，或在保留上下文的新分支中发送。|会話は使用中で、未送信です。後で再試行するか、文脈を引き継いだ分岐で送信してください。|대화 사용 중으로 전송하지 않았습니다. 나중에 다시 시도하거나 문맥을 유지한 새 분기에서 보내세요.|Chat belegt. Nichts gesendet. Später erneut versuchen oder mit demselben Kontext in einem neuen Zweig senden.
+This conversation is busy. Nothing was sent.|对话正忙，消息未发送。|会話は使用中です。未送信です。|대화 사용 중. 메시지를 보내지 않았습니다.|Chat belegt. Nichts gesendet.
+Branch and send|新建分支并发送|分岐して送信|분기하여 보내기|Abzweigen und senden
+Retry   ⌘↩|重试   ⌘↩|再試行   ⌘↩|재시도   ⌘↩|Erneut   ⌘↩
+%@ sources|%@ 个源文件|%@ ファイル|소스 %@개|%@ Dateien
+%@ characters|%@ 个字符|%@ 文字|%@자|%@ Zeichen
+Connecting to Codex…|正在连接 Codex…|Codex に接続中…|Codex 연결 중…|Verbinde mit Codex …
 Waiting for Codex…|等待 Codex 回复…|Codex を待機中…|Codex 대기 중…|Warte auf Codex …
 Ask a question or describe the revision…|提问或描述修改要求…|質問または修正指示…|질문 또는 수정 요청…|Frage oder Änderungswunsch …
 Refine this proposal…|继续修改建议…|提案を調整…|제안 다듬기…|Vorschlag verfeinern …

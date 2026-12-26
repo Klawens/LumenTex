@@ -16,7 +16,7 @@ import urllib.request
 import uuid
 import zipfile
 
-VERSION = "2.3.1"
+VERSION = "2.3.2"
 BASE = Path(__file__).resolve().parent
 REPO = "https://github.com/Klawens/LumenTex"
 HOST = "hk.wwszxc.tax"
@@ -280,6 +280,35 @@ def download(asset):
     os.startfile(folder)
 
 
+THREAD_IN_USE = "This conversation is in use. Nothing was sent. Retry when it is free or send in a new branch with the same context."
+
+
+class WriterConflict(RuntimeError):
+    def __init__(self):
+        super().__init__(THREAD_IN_USE)
+
+
+def open_codex_thread(rpc, options, thread, branch, stop):
+    if not thread:
+        return rpc("thread/start", options)
+    if branch:
+        return rpc("thread/fork", options)
+    info = rpc("thread/read", {"threadId": thread, "includeTurns": False})["thread"]
+    if info["id"] != thread:
+        raise RuntimeError("Unexpected conversation")
+    if info.get("status", {}).get("type") == "active":
+        raise WriterConflict()
+    # Retry only rejected resumes. Never replay a turn containing source text.
+    for delay in (0, 0.35, 1.75):
+        if stop.wait(delay):
+            raise InterruptedError("Codex stopped")
+        try:
+            return rpc("thread/resume", options)
+        except WriterConflict:
+            continue
+    raise WriterConflict()
+
+
 def codex(thread, branch, prompt, stop, emit, process_ref):
     exe = shutil.which("codex.exe")
     if not exe:
@@ -331,7 +360,10 @@ def codex(thread, branch, prompt, stop, emit, process_ref):
             obj = read()
             if obj.get("id") == ident:
                 if "error" in obj:
-                    raise RuntimeError(obj["error"]["message"][:250])
+                    detail = obj["error"]["message"]
+                    if name == "thread/resume" and "active writer" in detail.lower():
+                        raise WriterConflict()
+                    raise RuntimeError(detail[:250])
                 return obj["result"]
 
     try:
@@ -342,16 +374,20 @@ def codex(thread, branch, prompt, stop, emit, process_ref):
         options = {"sandbox": "read-only", "approvalPolicy": "never", "cwd": str(DATA)}
         if thread:
             options.update(threadId=thread, excludeTurns=True)
-        method = "thread/start" if not thread else ("thread/fork" if branch else "thread/resume")
-        opened = rpc(method, options)
+        opened = open_codex_thread(rpc, options, thread, branch, stop)
         tid = opened["thread"]["id"]
         if (
             opened["sandbox"]["type"] != "readOnly"
             or opened["approvalPolicy"] != "never"
             or (thread and (tid == thread) == branch)
-            or opened["thread"].get("status", {}).get("type") == "active"
         ):
             raise RuntimeError("Select an idle read-only conversation")
+        if opened["thread"].get("status", {}).get("type") == "active":
+            if thread and not branch:
+                raise WriterConflict()
+            raise RuntimeError("This conversation is busy. Nothing was sent.")
+        if stop.is_set():
+            raise InterruptedError("Codex stopped")
         props = {
             "reply": {"type": "string"},
             "edits": {

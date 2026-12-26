@@ -2,6 +2,12 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Version 2.3.2
+
+Hover over a formula or place the cursor inside it and press **⌥⌘P** on Mac or **Ctrl+Alt+P** on Windows. Inline expressions use a compact preview. LumenTex follows ordinary math macro dependencies in the main and current source, including multiline definitions. A standalone preview may still need a package or macro supplied by a custom class. Use the full document build to check these cases.
+
+If a Codex conversation is in use, the question stays in the editor. You can wait and retry or explicitly choose **Branch and send**. See [conversation selection](#connect-a-conversation).
+
 ## Version 2.3.1
 
 The packaged Mac application now uses the same pinned HTTPS connection as the development build. Only the statistics host has a custom trust exception. Connections must still match the pinned certificate, host and port. If a request fails the status switches to **Reconnecting…**. Retries wait 5, 10, 20 and then 30 seconds. Click the indicator and choose **Retry now** between attempts. A successful request resets the interval to 30 seconds. Disabling sharing cancels the retry schedule.
@@ -34,7 +40,7 @@ Select LaTeX source and press **⌘K**, right-click **Ask Codex**, or use the **
 
 Install the official Codex CLI and sign in on this Mac. The app uses the local [Codex App Server](https://learn.chatgpt.com/docs/app-server) over standard input and output. Use **Choose CLI** if your installation is outside the usual locations. The integration was tested with Codex CLI 0.154.0.
 
-- **Continue** is the default. Select an idle conversation by name or paste its ID. Each request and structured response becomes part of that conversation. Avoid sending from the desktop and LumenTex at the same time. A server may not report work in a separate client.
+- **Continue** is the default. Select an idle conversation by name or paste its ID. Each request and structured response becomes part of that conversation. Avoid sending from the desktop and LumenTex at the same time. A server may not report work in a separate client. If another writer holds the conversation, LumenTex retries the connection briefly before submitting anything. Your draft stays in the input box if the conversation remains unavailable. Choose **Retry** to continue the original conversation or **Branch and send** to copy its context and send the current draft to the new branch. Follow-ups use that branch. LumenTex does not automatically resend a submitted turn.
 - **Branch** copies context into a separate thread at first send and reuses that branch. **New conversation** creates a fresh thread at first send.
 - **Remember for this project** stores conversation IDs and the mode in local preferences. Use **Manuscript → Connect Codex Conversation → Unlink** to forget the binding. This leaves the Codex conversation intact.
 - LumenTex requests a read-only session with approvals disabled. Session settings may carry over to subsequent turns. When the saved model is unavailable in the CLI model list, LumenTex requests the account default. Use Branch to keep the original thread separate.

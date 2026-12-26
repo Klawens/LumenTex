@@ -30,11 +30,23 @@ public enum CodexMode: String, CaseIterable, Codable {
     case resume = "Continue", fork = "Branch"
 }
 
+/// The thread was unavailable before any turn was submitted.
+public enum CodexThreadConflict: LocalizedError {
+    case activeWriter
+    case busy
+
+    public var errorDescription: String? {
+        L("This conversation is in use. Nothing was sent. Retry when it is free or send in a new branch with the same context.")
+    }
+}
+
 public struct CodexBinding: Codable, Equatable {
     public var threadID: String
     public var mode: CodexMode
     public var branchID: String?
     public var destination: String { mode == .fork ? (branchID ?? threadID) : threadID }
+    public var needsFork: Bool { mode == .fork && branchID == nil }
+    public func branchFromCurrent() -> Self { Self(threadID: destination, mode: .fork) }
 
     public init(threadID: String, mode: CodexMode = .resume, branchID: String? = nil) {
         self.threadID = threadID
@@ -226,10 +238,30 @@ public final class CodexClient {
             }
             if let error = obj["error"] as? Object {
                 let detail = error["message"] as? String ?? "Request failed"
+                if method == "thread/resume", detail.localizedCaseInsensitiveContains("active writer") {
+                    throw CodexThreadConflict.activeWriter
+                }
                 throw ManuscriptError("Codex \(method) · " + String(detail.prefix(350)))
             }
             return obj["result"] as? Object ?? [:]
         }
+    }
+
+    // A previous local app-server can briefly retain its writer while shutting down.
+    // Retry only a rejected resume, never a fork or a turn carrying manuscript text.
+    private func resume(_ options: Object) throws -> Object {
+        let start = ProcessInfo.processInfo.systemUptime
+        for delay in [0.0, 0.35, 2.1] {
+            guard delay < timeout else { break }
+            while ProcessInfo.processInfo.systemUptime - start < delay {
+                if cancelled { throw CancellationError() }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            guard !cancelled else { throw CancellationError() }
+            do { return try rpc("thread/resume", options) }
+            catch CodexThreadConflict.activeWriter { continue }
+        }
+        throw CodexThreadConflict.activeWriter
     }
 
     public func list(search: String = "", cursor: String? = nil) throws -> ([CodexThread],String?) {
@@ -261,7 +293,7 @@ public final class CodexClient {
                      onThread: (CodexBinding) -> Void, onText: (String) -> Void) throws -> CodexReply {
         defer { close() }
         try connect()
-        let branch = binding?.mode == .fork && binding?.branchID == nil
+        let branch = binding?.needsFork == true
         var options: Object = ["sandbox":"read-only","approvalPolicy":"never"]
         // The locally configured desktop model may be unavailable on this CLI account.
         let models = try rpc("model/list", ["limit":100])["data"] as? [Object] ?? []
@@ -272,14 +304,16 @@ public final class CodexClient {
             if let saved = prior.savedModel, models.contains(where: { $0["model"] as? String == saved }) {
                 options["model"] = saved
             }
-            if prior.busy && !branch { throw ManuscriptError("The conversation is busy. Wait for it to finish or use Branch.") }
+            if prior.busy && !branch { throw CodexThreadConflict.busy }
             options["threadId"] = binding.destination
             options["excludeTurns"] = true
         } else {
             options["cwd"] = root.path
         }
-        let method = binding == nil ? "thread/start" : (branch ? "thread/fork" : "thread/resume")
-        let opened = try rpc(method, options)
+        let opened: Object
+        if binding == nil { opened = try rpc("thread/start", options) }
+        else if branch { opened = try rpc("thread/fork", options) }
+        else { opened = try resume(options) }
         guard let values = opened["thread"] as? Object, let thread = CodexThread(values),
               let sandbox = opened["sandbox"] as? Object, sandbox["type"] as? String == "readOnly",
               opened["approvalPolicy"] as? String == "never" else {
@@ -288,10 +322,12 @@ public final class CodexClient {
         if let binding, (branch ? thread.id == binding.threadID : thread.id != binding.destination) {
             throw ManuscriptError("Codex returned an unexpected conversation. Please reconnect.")
         }
-        guard !thread.busy else { throw ManuscriptError("This conversation has an active turn.") }
+        if thread.busy {
+            if binding != nil && !branch { throw CodexThreadConflict.busy }
+            throw ManuscriptError(L("This conversation is busy. Nothing was sent."))
+        }
         let linked = branch ? CodexBinding(threadID: binding!.threadID, mode: .fork, branchID: thread.id)
                             : (binding ?? CodexBinding(threadID: thread.id))
-        onThread(linked)
         guard !cancelled else { throw CancellationError() }
         let params: Object = ["threadId":thread.id,"input":[["type":"text","text":prompt]],
                               "outputSchema":CodexReply.schema]
@@ -299,6 +335,8 @@ public final class CodexClient {
         guard let turn = started["turn"] as? Object, let turnID = turn["id"] as? String else {
             throw ManuscriptError("Codex did not return a turn ID.")
         }
+        // A thread opening alone is not an acknowledgement of the user's prompt.
+        onThread(linked)
         var live = [String:String](), finalText = "", lastUpdate = Date.distantPast
         var lastVisible = ""
         do {

@@ -8,3 +8,11 @@ python3 windows/package.py "$BUILD" "$OUTPUT"
 ```
 
 The packager checks pinned input hashes, compiles the GUI launcher and embeds the same five-language catalog as the Mac app. See [distribution notes](NOTICES.md). The archive is unsigned and has not been launched on Windows.
+
+Run the offline regression suite with Python 3.13 from the repository root:
+
+```sh
+python3 -B -m unittest discover -s windows -v
+```
+
+The real equation test requires pdfLaTeX, standalone and the math packages used by the app. The Codex tests use simulated events only.

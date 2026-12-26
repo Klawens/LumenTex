@@ -23,7 +23,8 @@ public final class EquationPreviewService {
         customTeXBinPath: String? = nil,
         completion: @escaping (Result<NSImage, Error>) -> Void
     ) {
-        let keySource = "\(span.isDisplay)|\(isDarkTheme)|\(customMacros)|\(span.latexBody)"
+        let selectedMacros = MathPreviewMacros.select(from: customMacros, for: span.latexBody)
+        let keySource = "\(span.isDisplay)|\(isDarkTheme)|\(selectedMacros)|\(span.latexBody)"
         let digest = SHA256.hash(data: Data(keySource.utf8))
         let hash = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
 
@@ -41,7 +42,7 @@ public final class EquationPreviewService {
             do {
                 let image = try self.renderSynchronously(
                     span: span,
-                    customMacros: customMacros,
+                    customMacros: selectedMacros,
                     isDarkTheme: isDarkTheme,
                     customTeXBinPath: customTeXBinPath
                 )
@@ -52,6 +53,28 @@ public final class EquationPreviewService {
                 DispatchQueue.main.async { completion(.failure(error)) }
             }
         }
+    }
+
+    static func previewError(in log: String) -> String {
+        // Report the first compiler error only. Never put the source line or full log in a popover.
+        let lines = log.components(separatedBy: .newlines)
+        guard let i = lines.firstIndex(where: { $0.hasPrefix("! ") }) else {
+            return L("Equation preview unavailable. Check the build log.")
+        }
+        let line = lines[i]
+        if let file = line.range(of: #"[A-Za-z0-9_.-]+\.(?:sty|cls)\b"#, options: .regularExpression),
+           line.contains("not found") {
+            return L("Missing preview dependency: %@", String(line[file]))
+        }
+        if line.contains("Undefined control sequence") {
+            for context in lines.dropFirst(i + 1).prefix(3) {
+                if let name = context.range(of: #"\\[A-Za-z@]+[ \t]*$"#, options: .regularExpression) {
+                    return L("Unknown command in preview: %@", String(context[name]).trimmingCharacters(in: .whitespaces))
+                }
+            }
+            return L("Unknown command in equation preview.")
+        }
+        return String(line.dropFirst(2).prefix(120))
     }
 
     private func renderSynchronously(
@@ -65,7 +88,7 @@ public final class EquationPreviewService {
             ?? env.findExecutable("xelatex", customPath: customTeXBinPath)
             ?? env.findExecutable("lualatex", customPath: customTeXBinPath) else {
             throw NSError(domain: "LumenTex.MathPreview", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "No TeX compiler found to render equation preview."
+                NSLocalizedDescriptionKey: L("No TeX compiler found for equation preview.")
             ])
         }
 
@@ -75,7 +98,10 @@ public final class EquationPreviewService {
 
         let body: String
         let trimmed = span.latexBody.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("\\begin{") {
+        let environment = span.isDisplay && trimmed.range(
+            of: #"^\\begin\{(?:equation|align|gather|multline)\*?\}"#, options: .regularExpression
+        ) != nil
+        if environment {
             // Replace numbered environments with starred versions inside standalone preview to avoid awkward "(1)"
             let unnumbered = trimmed
                 .replacingOccurrences(of: "\\begin{equation}", with: "\\begin{equation*}")
@@ -84,6 +110,8 @@ public final class EquationPreviewService {
                 .replacingOccurrences(of: "\\end{align}", with: "\\end{align*}")
                 .replacingOccurrences(of: "\\begin{gather}", with: "\\begin{gather*}")
                 .replacingOccurrences(of: "\\end{gather}", with: "\\end{gather*}")
+                .replacingOccurrences(of: "\\begin{multline}", with: "\\begin{multline*}")
+                .replacingOccurrences(of: "\\end{multline}", with: "\\end{multline*}")
             body = unnumbered
         } else if span.isDisplay {
             body = "\\[\n\(trimmed)\n\\]"
@@ -92,8 +120,10 @@ public final class EquationPreviewService {
         }
 
         let textColorCmd = isDarkTheme ? "\\definecolor{fg}{HTML}{ECEFF4}\\color{fg}" : "\\definecolor{fg}{HTML}{1F2328}\\color{fg}"
+        // varwidth forces even a single inline glyph into a page-width box.
+        let options = span.isDisplay ? "preview,border=6pt,varwidth=540pt" : "border=4pt"
         let texSource = """
-        \\documentclass[preview,border=6pt,varwidth=540pt]{standalone}
+        \\documentclass[\(options)]{standalone}
         \\usepackage{amsmath,amssymb,amsfonts,mathtools,bm,xcolor}
         \(customMacros)
         \\begin{document}
@@ -119,19 +149,19 @@ public final class EquationPreviewService {
         let pdfURL = dir.appendingPathComponent("eq.pdf")
         guard proc.terminationStatus == 0,
               let pdfDoc = PDFDocument(url: pdfURL),
-              let page = pdfDoc.page(at: 0) else {
+              let page = pdfDoc.page(at: 0), let pdfPage = page.pageRef else {
+            let logURL = dir.appendingPathComponent("eq.log")
+            let log = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
             throw NSError(domain: "LumenTex.MathPreview", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "Could not render equation (check LaTeX math syntax)."
+                NSLocalizedDescriptionKey: Self.previewError(in: log)
             ])
         }
 
         let bounds = page.bounds(for: .cropBox)
         let displayScale: CGFloat = 1.65
         let renderScale: CGFloat = 3.0 // Crisp Retina rendering
-        let targetPt = NSSize(
-            width: min(max(bounds.width * displayScale, 24), 560),
-            height: min(max(bounds.height * displayScale, 20), 260)
-        )
+        let scale = min(displayScale, 560 / max(1, bounds.width), 260 / max(1, bounds.height))
+        let targetPt = NSSize(width: bounds.width * scale, height: bounds.height * scale)
         let pxW = max(1, Int(ceil(targetPt.width * renderScale)))
         let pxH = max(1, Int(ceil(targetPt.height * renderScale)))
 
@@ -163,7 +193,8 @@ public final class EquationPreviewService {
             ctx.saveGState()
             ctx.scaleBy(x: s, y: s)
             ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
-            page.draw(with: .cropBox, to: ctx)
+            // Drawing PDFKit's page background would hide pale glyphs on the dark theme.
+            ctx.drawPDFPage(pdfPage)
             ctx.restoreGState()
         }
         NSGraphicsContext.restoreGraphicsState()

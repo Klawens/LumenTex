@@ -116,31 +116,31 @@ struct CodexPanelView: View {
                 }.labelsHidden().frame(width:129).disabled(model.busy || model.previewing)
                 if let draft = model.draft {
                     let files = draft.documents
-                    Text(files.count > 1 ? "\(files.count) sources" : (files.first?.path ?? ""))
+                    Text(files.count > 1 ? L("%@ sources", String(files.count)) : (files.first?.path ?? ""))
                         .lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button { model.sourcePreview = true } label: {
-                        Label("\(draft.characters) characters",systemImage:"eye").monospacedDigit()
+                        Label(L("%@ characters", String(draft.characters)),systemImage:"eye").monospacedDigit()
                     }.buttonStyle(.plain).help(L("Inspect exactly which source text will be sent"))
                 }
             }.font(.callout).foregroundStyle(.secondary)
-            if !model.exchanges.isEmpty {
+            if !model.exchanges.isEmpty || model.busy {
                 Divider()
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment:.leading,spacing:10) {
-                            ForEach(model.exchanges) { turn in
+                            ForEach(model.visibleExchanges) { turn in
                                 Text(turn.request).textSelection(.enabled).padding(8)
                                     .background(.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
                                 if !turn.answer.isEmpty {
                                     Text(turn.answer).textSelection(.enabled).lineSpacing(3)
                                 }
                             }
-                            if model.busy { HStack { ProgressView().controlSize(.small); Text(L("Waiting for Codex…")).foregroundStyle(.secondary) } }
+                            if model.busy { HStack { ProgressView().controlSize(.small); Text(model.streaming == nil ? L("Connecting to Codex…") : L("Waiting for Codex…")).foregroundStyle(.secondary) } }
                             Color.clear.frame(height:1).id("bottom")
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.frame(minHeight:45,maxHeight:model.selected == nil ? .infinity : 145)
-                        .onChange(of:model.exchanges.last?.answer) { reader.scrollTo("bottom",anchor:.bottom) }
+                        .onChange(of:model.streaming?.answer) { reader.scrollTo("bottom",anchor:.bottom) }
                 }
             }
             if let item = model.selected {
@@ -155,18 +155,24 @@ struct CodexPanelView: View {
                 }
                 TextEditor(text:$model.instruction).scrollContentBackground(.hidden).focused($composing)
                     .font(.system(size:13)).padding(5)
+                    .disabled(model.busy && model.streaming == nil)
             }.frame(minHeight:48,idealHeight:65,maxHeight:100)
                 .background(.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).stroke(.primary.opacity(0.12)))
             HStack {
-                Text(model.previewing ? L("Compiling a private copy…") : L("Only accepted edits enter your editor."))
-                    .font(.caption).foregroundStyle(.secondary)
+                if model.writerConflict {
+                    Button(L("Branch and send")) { model.send(inNewBranch: true) }
+                        .disabled(!model.canSend)
+                } else {
+                    Text(model.previewing ? L("Compiling a private copy…") : L("Only accepted edits enter your editor."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 if model.busy || model.previewing { Button(L("Stop")) { model.stop() } }
                 else {
-                    Button(L("Send   ⌘↩")) { model.send() }.keyboardShortcut(.return,modifiers:.command)
+                    Button(model.writerConflict ? L("Retry   ⌘↩") : L("Send   ⌘↩")) { model.send() }.keyboardShortcut(.return,modifiers:.command)
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.draft == nil || model.instruction.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        .disabled(!model.canSend)
                 }
             }
         }

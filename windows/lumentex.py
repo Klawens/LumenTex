@@ -13,6 +13,7 @@ import zipfile
 import subprocess
 import webbrowser
 import services as svc
+import equations
 
 BASE = svc.BASE
 if (BASE / "PySide6").is_dir():
@@ -234,6 +235,21 @@ class Editor(QPlainTextEdit):
         self.complete.setWidget(self)
         self.complete.setCaseSensitivity(Qt.CaseInsensitive)
         self.complete.activated[str].connect(self.complete_word)
+        self.setMouseTracking(True)
+        self.textChanged.connect(owner.hide_equation)
+        self.verticalScrollBar().valueChanged.connect(owner.hide_equation)
+        self.horizontalScrollBar().valueChanged.connect(owner.hide_equation)
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        self.owner.hide_equation()
+        if self.path.suffix.lower() in (".tex", ".ltx") and not event.buttons():
+            self.owner.hover_position = event.position().toPoint()
+            self.owner.hover_timer.start(450)
+
+    def leaveEvent(self, event):
+        self.owner.hide_equation()
+        super().leaveEvent(event)
 
     def reload(self):
         self.original = self.path.read_bytes()
@@ -265,6 +281,7 @@ class Editor(QPlainTextEdit):
         self.insertPlainText(word[len(self.complete.completionPrefix()) :])
 
     def keyPressEvent(self, event):
+        self.owner.hide_equation()
         if self.complete.popup().isVisible() and event.key() in (
             Qt.Key_Return,
             Qt.Key_Enter,
@@ -288,6 +305,7 @@ class Editor(QPlainTextEdit):
             self.complete.popup().hide()
 
     def mousePressEvent(self, e):
+        self.owner.hide_equation()
         super().mousePressEvent(e)
         if e.modifiers() & Qt.ControlModifier:
             self.owner.sync()
@@ -407,6 +425,16 @@ class Window(QMainWindow):
         self.editors.setTabsClosable(True)
         self.editors.tabCloseRequested.connect(self.close_tab)
         self.editors.currentChanged.connect(self.schedule)
+        self.equation_token = 0
+        self.math_tip = QLabel(self, Qt.ToolTip)
+        self.math_tip.setTextFormat(Qt.PlainText)
+        self.math_tip.setMaximumWidth(580)
+        self.math_tip.setWordWrap(True)
+        self.math_tip.setMargin(6)
+        self.hover_timer = QTimer(self)
+        self.hover_timer.setSingleShot(True)
+        self.hover_timer.timeout.connect(lambda: self.equation(self.hover_position))
+        self.editors.currentChanged.connect(self.hide_equation)
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(11)
@@ -1128,30 +1156,77 @@ class Window(QMainWindow):
             if ok:
                 self.current().insertPlainText(val)
 
-    def equation(self):
+    def hide_equation(self, *_):
+        self.equation_token += 1
+        self.hover_timer.stop()
+        self.math_tip.hide()
+
+    def equation(self, point=None):
         e = self.current()
-        if not e or self.stop:
+        if not e:
             return
-        source = e.textCursor().selectedText() or e.textCursor().block().text()
-        source = source.strip().strip("$")
+        self.hide_equation()
+        token = self.equation_token
+        cursor = e.textCursor() if point is None else e.cursorForPosition(point)
+        active = e.toPlainText()
+        span = equations.equation_at(active, cursor.position(), cursor.selectedText() if point is None else "")
+        if not span:
+            if point is None:
+                self.status.setText(tr("Select an equation or place the cursor inside it."))
+            return
+        main = self.roles.get("MAIN") if self.roles else None
+        buffers = {tab.path: tab.toPlainText() for tab in self.all_editors() if tab.path == main}
+        dark = self.theme.currentText() not in ("Apple White", "Nature Light", "Solarized", "Latte")
+        position = e.viewport().mapToGlobal(e.cursorRect(cursor).bottomLeft())
+        screen = e.screen().availableGeometry()
+        tip = self.math_tip
+        tip.setStyleSheet("border: 1px solid #868996; border-radius: 6px; padding: 3px")
+
+        def show():
+            tip.adjustSize()
+            x = min(position.x(), screen.right() - tip.width())
+            y = position.y() + 6
+            if y + tip.height() > screen.bottom():
+                y = position.y() - tip.height() - 32
+            tip.move(max(screen.left(), x), max(screen.top(), y))
+            tip.show()
 
         def work():
-            import tempfile
+            sources = [active]
+            if main and main != e_path:
+                sources.insert(0, buffers[main] if main in buffers else svc.decode(main))
+            return equations.render(equations.document(span, sources, dark))
 
-            with tempfile.TemporaryDirectory() as tmp:
-                p = Path(tmp)
-                f = p / "eq.tex"
-                f.write_text(
-                    "\\documentclass[preview]{standalone}\n\\usepackage{amsmath,amssymb}\n\\begin{document}\n$\\displaystyle "
-                    + source
-                    + "$\n\\end{document}"
-                )
-                _, pdf = svc.compile_project(
-                    p, f, "pdflatex", {f: f.read_text()}, Event(), lambda _: None
-                )
-                return pdf
+        def failure(message):
+            if token == self.equation_token:
+                tip.setText(tr(message))
+                show()
 
-        worker.run(work, self.show_preview)
+        def done(data):
+            if token != self.equation_token or e != self.current():
+                return
+            try:
+                doc = pdfium.PdfDocument(data)
+                page = doc[0]
+                width, height = page.get_size()
+                scale = min(1.65, 550 / width, 250 / height)
+                bg = (32, 33, 37, 255) if dark else (250, 250, 250, 255)
+                bmp = page.render(scale=2 * scale, rev_byteorder=True, prefer_bgrx=True, fill_color=bg)
+                fmt = QImage.Format_RGB888 if bmp.n_channels == 3 else QImage.Format_RGBX8888
+                pixels = bytes(bmp.buffer)
+                image = QImage(pixels, bmp.width, bmp.height, bmp.stride, fmt)
+                pixmap = QPixmap.fromImage(image)
+                pixmap.setDevicePixelRatio(2)
+                tip.setPixmap(pixmap)
+                doc.close()
+                show()
+            except Exception:
+                failure("Equation preview unavailable. Check the build log.")
+
+        e_path = e.path
+        tip.setText(tr("Rendering equation..."))
+        show()
+        worker.run(work, done, failure)
 
     def toggle_link(self):
         self.linked = not self.linked
@@ -1781,7 +1856,9 @@ class Window(QMainWindow):
                 _, a, b = proposals[i]
                 detail.setPlainText("\n".join(unified_diff(a.splitlines(), b.splitlines(), lineterm="")))
 
-        def send():
+        def send(force_branch=False):
+            if not go.isEnabled() or stopped.is_set():
+                return
             selected = capture()
             if not selected or not instruction.toPlainText().strip():
                 return
@@ -1794,8 +1871,7 @@ class Window(QMainWindow):
                 + "\n".join(p.name for p in selected),
             ):
                 return
-            source.clear()
-            source.update(self.sources())
+            submitted = self.sources()
             names = {p.relative_to(self.root).as_posix(): p for p in selected}
             prompt = (
                 "Answer the request without tools. Suggest only literal unique replacements within the supplied sources. "
@@ -1809,14 +1885,28 @@ class Window(QMainWindow):
                 if conv.currentText() == conv.itemText(conv.currentIndex())
                 else conv.currentText()
             )
-            branch = mode.currentIndex() == 1
-            proposals.clear()
-            render()
-            go.setEnabled(False)
-            reply.setPlainText(tr("Waiting for Codex…"))
+            branch = force_branch or mode.currentIndex() == 1
+            if force_branch and not tid:
+                return
+            branch_now.hide()
+
+            def pending(busy):
+                for control in (go, mode, conv, scope, actions, changes):
+                    control.setEnabled(not busy)
+                instruction.setReadOnly(busy)
+
+            pending(True)
+            reply.setPlainText(tr("Connecting to Codex…"))
 
             def done(pair):
-                go.setEnabled(True)
+                if stopped.is_set():
+                    return
+                pending(False)
+                source.clear()
+                source.update(submitted)
+                proposals.clear()
+                instruction.clear()
+                go.setText(tr("Send   ⌘↩").split()[0])
                 tid, data = pair
                 prefs.setValue(self.ident + "thread", tid)
                 conv.addItem(tid, tid)
@@ -1837,11 +1927,16 @@ class Window(QMainWindow):
                 render()
 
             def error(msg):
-                go.setEnabled(True)
-                reply.setPlainText(msg)
+                if stopped.is_set():
+                    return
+                pending(False)
+                if msg == svc.THREAD_IN_USE:
+                    branch_now.show()
+                    go.setText(tr("Retry   ⌘↩").split("  ")[0])
+                reply.setPlainText(tr(msg))
 
             def emit(text):
-                worker.completed.emit(partial(reply.setPlainText, text))
+                worker.completed.emit(lambda: None if stopped.is_set() else reply.setPlainText(text))
 
             worker.run(lambda: svc.codex(tid, branch, prompt, stopped, emit, active), done, error)
 
@@ -1870,6 +1965,15 @@ class Window(QMainWindow):
                 self.build(candidate)
 
         go = button(tr("Send   ⌘↩").split()[0], send)
+        branch_now = button(tr("Branch and send"), lambda: send(True))
+        branch_now.hide()
+
+        def clear_conflict(*_):
+            branch_now.hide()
+            go.setText(tr("Send   ⌘↩").split()[0])
+
+        conv.currentTextChanged.connect(clear_conflict)
+        mode.currentIndexChanged.connect(clear_conflict)
         changes.currentRowChanged.connect(show)
         d.box.addWidget(row(mode, conv, button(tr("Search"), sessions), scope))
         d.box.addWidget(
@@ -1880,20 +1984,20 @@ class Window(QMainWindow):
                 ),
                 None,
                 button(tr("Stop"), d.reject),
+                branch_now,
                 go,
             )
         )
         for w in (instruction, reply, changes, detail):
             d.box.addWidget(w)
-        d.box.addWidget(
-            row(
-                button(tr("Preview PDF"), preview),
-                None,
-                button(tr("Reject"), lambda: accept(False)),
-                button(tr("Accept"), lambda: accept(True)),
-                button(tr("Accept all"), lambda: accept(True, True)),
-            )
+        actions = row(
+            button(tr("Preview PDF"), preview),
+            None,
+            button(tr("Reject"), lambda: accept(False)),
+            button(tr("Accept"), lambda: accept(True)),
+            button(tr("Accept all"), lambda: accept(True, True)),
         )
+        d.box.addWidget(actions)
         d.exec()
         cancel()
 

@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum Distribution {
-    public static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.1"
+    public static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.2"
     public static let releases = URL(string: "https://github.com/Klawens/LumenTex/releases/latest")!
     public static let metadata = URL(string: "https://api.github.com/repos/Klawens/LumenTex/releases/latest")!
     public static let interval: TimeInterval = 3600

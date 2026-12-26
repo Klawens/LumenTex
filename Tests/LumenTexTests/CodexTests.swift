@@ -160,10 +160,22 @@ extension CodexTests {
                 *'"thread\/fork"'*) test "$scenario" = fork || exit 2
                   result='{"thread":{"id":"child"},"sandbox":{"type":"readOnly"},"approvalPolicy":"never"}' ;;
                 *'"thread\/resume"'*)
+                  resumes=$((resumes+1))
+                  if test "$scenario" = writer || { test "$scenario" = releasing && test "$resumes" -lt 2; }; then
+                    test "$resumes" -le 3 || exit 6
+                    printf '{"id":%s,"error":{"code":-32600,"message":"thread a already has an active writer"}}\n' "$id"
+                    continue
+                  fi
                   case "$line" in *'"model":"available"'*) ;; *) exit 4 ;; esac
                   result='{"thread":{"id":"a"},"sandbox":{"type":"readOnly"},"approvalPolicy":"never"}'
                   if test "$scenario" = unsafe; then result='{"thread":{"id":"a"},"sandbox":{"type":"workspaceWrite"},"approvalPolicy":"never"}'; fi ;;
                 *'"turn\/start"'*)
+                  if test "$scenario" = turnFailure; then
+                    if test -n "$started"; then exit 7; fi
+                    started=yes
+                    printf '{"id":%s,"error":{"code":-32600,"message":"thread a already has an active writer"}}\n' "$id"
+                    continue
+                  fi
                   thread=a
                   if test "$scenario" = fork; then thread=child; fi
                   echo '{"method":"item/agentMessage/delta","params":{"turnId":"t","threadId":"unrelated","itemId":"other","delta":"{\"reply\":\"secret"}}'
@@ -203,6 +215,49 @@ extension CodexTests {
         }
     }
 
+    @Test func transientWriterReleasesWithoutForking() throws {
+        try transport("releasing") { client in
+            var opened = [CodexBinding]()
+            let target = CodexBinding(threadID: "a")
+            let reply = try client.send("sample", binding: target, root: URL(fileURLWithPath: "/project"),
+                                        onThread: { opened.append($0) }, onText: { _ in })
+            #expect(opened == [target])
+            #expect(reply.reply == "shorter")
+        }
+    }
+
+    @Test func persistentWriterLeavesChoiceToUser() throws {
+        try transport("writer") { client in
+            let target = CodexBinding(threadID: "parent", mode: .fork, branchID: "a")
+            do {
+                _ = try client.send("unsent", binding: target, root: URL(fileURLWithPath: "/project"),
+                                    onThread: { _ in Issue.record("Should not bind") },
+                                    onText: { _ in Issue.record("Should not send") })
+                Issue.record("Expected writer conflict")
+            } catch {
+                #expect((error as? CodexThreadConflict) == .activeWriter)
+                #expect(!error.localizedDescription.contains("thread/resume"))
+                #expect(!error.localizedDescription.contains("active writer"))
+            }
+            #expect(target.branchFromCurrent() == CodexBinding(threadID: "a", mode: .fork))
+            #expect(target.destination == "a")
+        }
+    }
+
+    @Test func turnStartErrorsAreNeverRetried() throws {
+        try transport("turnFailure") { client in
+            do {
+                _ = try client.send("sample", binding: CodexBinding(threadID: "a"), root: URL(fileURLWithPath: "/project"),
+                                    onThread: { _ in Issue.record("Should not acknowledge a failed turn") },
+                                    onText: { _ in Issue.record("Should not stream") })
+                Issue.record("Expected a turn error")
+            } catch {
+                #expect(error is ManuscriptError)
+                #expect(error.localizedDescription.contains("turn/start"))
+            }
+        }
+    }
+
     @Test func blocksUnsafeOrBusyConversations() throws {
         for scenario in ["busy","unsafe"] {
             try transport(scenario) { client in
@@ -211,7 +266,11 @@ extension CodexTests {
                                        onThread:{ _ in Issue.record("Should not bind") },onText:{ _ in Issue.record("Should not send") })
                     Issue.record("Expected refusal")
                 } catch {
-                    #expect(error.localizedDescription.contains(scenario == "busy" ? "busy" : "read-only"))
+                    if scenario == "busy" {
+                        #expect((error as? CodexThreadConflict) == .busy)
+                    } else {
+                        #expect(error.localizedDescription.contains("read-only"))
+                    }
                 }
             }
         }

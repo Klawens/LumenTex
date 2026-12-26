@@ -561,19 +561,18 @@ public final class LaTeXIntelligence {
     /// Extracts `\newcommand`, `\renewcommand`, `\DeclareMathOperator`, `\def` macros from a LaTeX preamble
     /// so custom user macros render properly inside live equation hover popovers.
     public func extractCustomMathMacros(from source: String) -> String {
-        let lines = source.components(separatedBy: .newlines)
-        var macros: [String] = []
-        for raw in lines {
-            let trimmed = stripComment(raw).trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("\\begin{document}") { break }
-            if trimmed.hasPrefix("\\newcommand") ||
-               trimmed.hasPrefix("\\providecommand") ||
-               trimmed.hasPrefix("\\DeclareMathOperator") ||
-               trimmed.hasPrefix("\\def\\") {
-                macros.append(trimmed)
+        var preamble = ""
+        source.enumerateLines { [self] line, stop in
+            let code = stripComment(line)
+            if let marker = code.range(of: "\\begin{document}") {
+                preamble += code[..<marker.lowerBound]
+                stop = true
+            } else {
+                // Keep line boundaries after comments so the next declaration is not swallowed.
+                preamble += code + "\n"
             }
         }
-        return macros.joined(separator: "\n")
+        return MathPreviewMacros.select(from: preamble)
     }
 
     // MARK: Helpers
