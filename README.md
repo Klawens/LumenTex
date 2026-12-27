@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>A LaTeX editor for writing, reviewing and preparing research papers.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.3/LumenTex-2.3.3-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.3/LumenTex-2.3.3-Windows-x64.zip"><strong>Windows x64 preview ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.3">What's new in 2.3.3</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.4/LumenTex-2.3.4-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.4/LumenTex-2.3.4-Windows-x64.zip"><strong>Windows x64 preview ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.4">What's new in 2.3.4</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -18,6 +18,8 @@
 <p align="center"><a href="docs/images/workspace-dark.png">Nature Observatory</a> &nbsp; / &nbsp; <a href="docs/images/workspace-light.png">Nature Editorial</a></p>
 
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
+
+**New in 2.3.4** · Hover over `\ref` to see a figure, table or equation. Click a line number to select the entire source line. Use **Format** for one sentence per line in a selection or the current file. [How it works](docs/guide.md#version-234)
 
 **New in 2.3.3** · Set reasoning effort inside the editor and keep a Codex connection across turns. Accepting a revision now preserves syntax colors outside the edited passages. macOS also offers optional desktop handoff. [Handoff and platform notes](docs/guide.md#version-233)
 

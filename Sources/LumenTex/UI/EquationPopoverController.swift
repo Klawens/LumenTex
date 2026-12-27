@@ -3,6 +3,8 @@ import AppKit
 
 public final class EquationPopoverController: NSViewController {
     private let imageView = NSImageView()
+    private let caption = NSTextField(labelWithString: "")
+    private var imageBottom: NSLayoutConstraint!
     private let statusLabel = NSTextField(labelWithString: L("Rendering equation..."))
     private let spinner = NSProgressIndicator()
 
@@ -29,12 +31,23 @@ public final class EquationPopoverController: NSViewController {
         loadingRow.spacing = 8
         loadingRow.translatesAutoresizingMaskIntoConstraints = false
 
+        caption.translatesAutoresizingMaskIntoConstraints = false
+        caption.font = .systemFont(ofSize: 11, weight: .medium)
+        caption.textColor = .secondaryLabelColor
+        caption.lineBreakMode = .byTruncatingMiddle
+        caption.alignment = .center
+        caption.isHidden = true
+        view.addSubview(caption)
+        imageBottom = imageView.bottomAnchor.constraint(equalTo:view.bottomAnchor,constant:-10)
         view.addSubview(imageView)
         view.addSubview(loadingRow)
 
         NSLayoutConstraint.activate([
             imageView.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
-            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -10),
+            imageBottom,
+            caption.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:10),
+            caption.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-10),
+            caption.bottomAnchor.constraint(equalTo:view.bottomAnchor,constant:-6),
             imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
 
@@ -45,28 +58,42 @@ public final class EquationPopoverController: NSViewController {
         ])
     }
 
-    public func showLoading() {
+    public func showLoading(_ message: String? = nil) {
         _ = view
+        imageView.image = nil
+        imageBottom.constant = -10
+        caption.isHidden = true
+        statusLabel.maximumNumberOfLines = 3
         imageView.isHidden = true
         statusLabel.isHidden = false
-        statusLabel.stringValue = L("Rendering equation...")
+        statusLabel.stringValue = message ?? L("Rendering equation...")
         statusLabel.textColor = .secondaryLabelColor
         spinner.isHidden = false
         spinner.startAnimation(nil)
         preferredContentSize = NSSize(width: 210, height: 48)
     }
 
-    public func showImage(_ image: NSImage) {
+    public func showImage(_ image: NSImage, location: String? = nil) {
         _ = view
+        caption.stringValue = location ?? ""
+        caption.isHidden = location == nil
+        imageBottom.constant = location == nil ? -10 : -28
         spinner.stopAnimation(nil)
         spinner.isHidden = true
         statusLabel.isHidden = true
         imageView.image = image
         imageView.isHidden = false
         preferredContentSize = NSSize(
-            width: min(max(image.size.width + 24, 100), 584),
-            height: min(max(image.size.height + 20, 44), 280)
+            width: min(max(image.size.width + 24, location == nil ? 100 : 240), 584),
+            height: min(max(image.size.height + 20, 44), 280) + (location == nil ? 0 : 18)
         )
+    }
+
+    public func showSource(_ target: ReferencePreview) {
+        showError(target.location + "\n" + target.excerpt)
+        statusLabel.maximumNumberOfLines = 7
+        statusLabel.textColor = .labelColor
+        preferredContentSize = NSSize(width: 380, height: 126)
     }
 
     public func showError(_ message: String) {

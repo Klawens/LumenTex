@@ -14,6 +14,8 @@ import subprocess
 import webbrowser
 import services as svc
 import equations
+import formatting
+import references
 
 BASE = svc.BASE
 if (BASE / "PySide6").is_dir():
@@ -192,6 +194,25 @@ class Highlight(QSyntaxHighlighter):
 
 
 class Gutter(QWidget):
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton:
+            return super().mousePressEvent(event)
+        editor = self.parent()
+        block = editor.firstVisibleBlock()
+        y = event.position().y()
+        while block.isValid():
+            rect = editor.blockBoundingGeometry(block).translated(editor.contentOffset())
+            if rect.top() > y:
+                break
+            if block.isVisible() and rect.top() <= y < rect.bottom():
+                cursor = QTextCursor(block)
+                end = block.next().position() if block.next().isValid() else editor.document().characterCount() - 1
+                cursor.setPosition(end, QTextCursor.KeepAnchor)
+                editor.setFocus()
+                editor.setTextCursor(cursor)
+                return
+            block = block.next()
+
     def paintEvent(self, event):
         editor = self.parent()
         b = editor.firstVisibleBlock()
@@ -523,6 +544,10 @@ class Window(QMainWindow):
         self.theme.currentTextChanged.connect(self.paint_theme)
         brand = QLabel(" LumenTex<span style='color:#e75060'>.</span>")
         brand.setFont(QFont(family, 17, QFont.Bold))
+        self.format_btn = button("", self.format_source)
+        self.format_btn.setEnabled(False)
+        self.editors.currentChanged.connect(lambda *_: self.format_btn.setEnabled(
+            self.current() is not None and self.current().path.suffix.lower() in (".tex", ".ltx")))
         self.bar = row(
             brand,
             button("☰", self.toggle_side),
@@ -532,6 +557,7 @@ class Window(QMainWindow):
             self.engine,
             self.build_btn,
             None,
+            self.format_btn,
             button("∑", self.snippets),
             button("◐", self.flip),
             self.theme,
@@ -668,6 +694,7 @@ class Window(QMainWindow):
                     ("Find", "Ctrl+F", self.find),
                     ("Find & Replace in Source...", "Ctrl+H", lambda: self.find(True)),
                     ("Go to Line...", "Ctrl+L", self.go_line),
+                    ("Format", "", self.format_source),
                     ("Toggle Comment", "Ctrl+/", self.comment),
                     ("Symbols & Snippets Picker...", "Ctrl+Alt+I", self.snippets),
                     ("Preview Equation at Cursor", "Ctrl+Alt+P", self.equation),
@@ -721,6 +748,8 @@ class Window(QMainWindow):
             b.setText(tr(k))
         self.build_btn.setText(("■  " + tr("Stop")) if self.stop else ("▶  " + tr("Compile")))
         self.globe.setToolTip(tr("Language"))
+        self.format_btn.setText(tr("Format"))
+        self.format_btn.setToolTip(tr("One sentence per line in the selection or current file"))
         self.status.setText(tr("Ready"))
         self.traymenu = QMenu(self)
         self.traymenu.addAction(tr("Open"), self.restore)
@@ -1117,6 +1146,39 @@ class Window(QMainWindow):
             d.box.addWidget(row(sub, button(tr("Replace"), swap), button(tr("All"), lambda: swap(True))))
         d.exec()
 
+    def format_source(self):
+        editor = self.current()
+        if not editor or editor.path.suffix.lower() not in (".tex", ".ltx"):
+            return
+        text = editor.toPlainText()
+        cursor = editor.textCursor()
+        left, right = cursor.selectionStart(), cursor.selectionEnd()
+        # Qt offsets are UTF-16, Python regex offsets count code points.
+        from bisect import bisect_left
+        offsets = [0]
+        for c in text:
+            offsets.append(offsets[-1] + (2 if ord(c) > 0xffff else 1))
+        scope = (bisect_left(offsets, left), bisect_left(offsets, right)) if left != right else (0, len(text))
+        edits = formatting.edits(text, *scope)
+        if not edits:
+            self.status.setText(tr("No sentence breaks added"))
+            return
+        changes = [(offsets[a], offsets[b], value) for a, b, value in edits]
+        cursor.beginEditBlock()
+        for a, b, value in reversed(changes):
+            cursor.setPosition(a)
+            cursor.setPosition(b, QTextCursor.KeepAnchor)
+            cursor.insertText(value)
+        cursor.endEditBlock()
+        if left != right:
+            cursor.setPosition(left)
+            cursor.setPosition(right + sum(len(v) - (b-a) for a, b, v in changes), QTextCursor.KeepAnchor)
+        else:
+            cursor.setPosition(left + sum(len(v) - (min(b, left)-a) for a, b, v in changes if a < left))
+        editor.setTextCursor(cursor)
+        editor.setFocus()
+        self.status.setText(tr("Line breaks added: %@", len(changes)))
+
     def comment(self):
         if self.current():
             c = self.current().textCursor()
@@ -1169,13 +1231,16 @@ class Window(QMainWindow):
         token = self.equation_token
         cursor = e.textCursor() if point is None else e.cursorForPosition(point)
         active = e.toPlainText()
-        span = equations.equation_at(active, cursor.position(), cursor.selectedText() if point is None else "")
-        if not span:
+        key = references.hit(cursor.block().text(), len(cursor.block().text().encode("utf-16-le")
+                             [:2*cursor.positionInBlock()].decode("utf-16-le", "ignore")))
+        span = None if key else equations.equation_at(active, cursor.position(), cursor.selectedText() if point is None else "")
+        if not span and not key:
             if point is None:
                 self.status.setText(tr("Select an equation or place the cursor inside it."))
             return
         main = self.roles.get("MAIN") if self.roles else None
-        buffers = {tab.path: tab.toPlainText() for tab in self.all_editors() if tab.path == main}
+        root = self.root
+        buffers = {tab.path: tab.toPlainText() for tab in self.all_editors() if key or tab.path == main}
         dark = self.theme.currentText() not in ("Apple White", "Nature Light", "Solarized", "Latte")
         position = e.viewport().mapToGlobal(e.cursorRect(cursor).bottomLeft())
         screen = e.screen().availableGeometry()
@@ -1192,25 +1257,53 @@ class Window(QMainWindow):
             tip.show()
 
         def work():
+            if key:
+                kind, item, location, sources = references.resolve(key, root, main or e_path, e_path, buffers)
+                if kind == "message":
+                    return "text", tr(item, location), ""
+                if kind == "source":
+                    return "text", location + "\n" + item, ""
+                if kind == "figure":
+                    return ("figure_pdf" if item.suffix.lower()==".pdf" else "image"), item.read_bytes(), location
+                try:
+                    doc = equations.document((item, kind == "equation"), sources, dark, table=kind=="table")
+                    return "pdf", equations.render(doc), location
+                except Exception:
+                    return "text", location + "\n" + item[:320], ""
             sources = [active]
             if main and main != e_path:
                 sources.insert(0, buffers[main] if main in buffers else svc.decode(main))
-            return equations.render(equations.document(span, sources, dark))
+            return "pdf", equations.render(equations.document(span, sources, dark)), ""
 
         def failure(message):
             if token == self.equation_token:
                 tip.setText(tr(message))
                 show()
 
-        def done(data):
+        def done(result):
             if token != self.equation_token or e != self.current():
                 return
+            kind, data, location = result
             try:
+                tip.setToolTip(location)
+                if kind == "text":
+                    tip.setText(data)
+                    show()
+                    return
+                if kind == "image":
+                    image = QImage.fromData(data)
+                    if image.isNull():
+                        return failure(location)
+                    pixmap = QPixmap.fromImage(image.scaled(1000, 520, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                    pixmap.setDevicePixelRatio(2)
+                    tip.setPixmap(pixmap)
+                    show()
+                    return
                 doc = pdfium.PdfDocument(data)
                 page = doc[0]
                 width, height = page.get_size()
                 scale = min(1.65, 550 / width, 250 / height)
-                bg = (32, 33, 37, 255) if dark else (250, 250, 250, 255)
+                bg = (32, 33, 37, 255) if dark and kind != "figure_pdf" else (250, 250, 250, 255)
                 bmp = page.render(scale=2 * scale, rev_byteorder=True, prefer_bgrx=True, fill_color=bg)
                 fmt = QImage.Format_RGB888 if bmp.n_channels == 3 else QImage.Format_RGBX8888
                 pixels = bytes(bmp.buffer)
@@ -1224,7 +1317,7 @@ class Window(QMainWindow):
                 failure("Equation preview unavailable. Check the build log.")
 
         e_path = e.path
-        tip.setText(tr("Rendering equation..."))
+        tip.setText(tr("Loading reference…" if key else "Rendering equation..."))
         show()
         worker.run(work, done, failure)
 

@@ -2,6 +2,20 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Version 2.3.4
+
+Hover over a label in `\ref`, `\eqref`, `\autoref`, `\cref` or `\Cref`. For a comma-separated list, point at the key you want. LumenTex follows literal `\input`, `\include` and `\subfile` paths from the main file and checks the active document. Unsaved text in open tabs takes precedence. Duplicate and missing labels produce a message.
+
+A figure shows its first literal `\includegraphics` image, including project-relative `\graphicspath` directories and the first page of a PDF. Ordinary `tabular`, `tabular*`, `tabularx`, `equation`, `align`, `gather` and `multline` blocks render in an isolated temporary directory. Complicated macros, custom classes or unsupported environments can fall back to source. This quick preview may differ from the compiled page. Hover only in trusted projects. No Codex request is made.
+
+The macOS release build is 2341. If using the earlier 2.3.4 trial, download the release ZIP manually.
+
+Click a line number to select the whole source line including its line ending, even when it wraps on screen. On macOS the fold arrow and diagnostic marker keep their own actions.
+
+In a .tex or .ltx tab, click **Format** in the toolbar or choose **Edit → Format**. Select a passage first to restrict the changes. With no selection, the command processes the current file, leaving included files alone. The command inserts source line breaks after sentence-ending periods and Chinese full stops. Existing paragraphs and line breaks are preserved. Undo reverts the whole command. Save normally when you are satisfied.
+
+The formatter skips common scientific abbreviations, decimal points, brace groups, comments, math and common literal, table and drawing environments. It uses text rules. Unusual abbreviations and custom environments can need a manual check. For CJK text, inspect the output if your TeX setup treats a source newline as a visible space.
+
 ## Version 2.3.3
 
 Choose reasoning effort in the Codex panel. Available settings depend on the local CLI and model. Both clients keep the writer between successful turns in the same panel. On macOS the bundled ChatGPT CLI takes priority unless a CLI was selected manually. A deleted branch can be reconnected to its original conversation without sending the draft.

@@ -58,7 +58,7 @@ for prefix, digest in pins.items():
             if name.endswith(("qpdf.dll", ".lib", ".pyi")):
                 continue
             archive.extract(name, runtime)
-for name in ("lumentex.py", "services.py", "equations.py"):
+for name in ("lumentex.py", "services.py", "equations.py", "formatting.py", "references.py"):
     source = (root / "windows" / name).read_bytes()
     compile(source, name, "exec")
     (runtime / name).write_bytes(source)
@@ -127,4 +127,4 @@ subprocess.run(
     cwd=build,
     check=True,
 )
-shutil.make_archive(str(dest / "LumenTex-2.3.3-Windows-x64"), "zip", build, "LumenTex")
+shutil.make_archive(str(dest / "LumenTex-2.3.4-Windows-x64"), "zip", build, "LumenTex")

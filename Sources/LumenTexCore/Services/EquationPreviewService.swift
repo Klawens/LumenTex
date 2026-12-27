@@ -21,10 +21,11 @@ public final class EquationPreviewService {
         customMacros: String,
         isDarkTheme: Bool,
         customTeXBinPath: String? = nil,
+        isTable: Bool = false,
         completion: @escaping (Result<NSImage, Error>) -> Void
     ) {
         let selectedMacros = MathPreviewMacros.select(from: customMacros, for: span.latexBody)
-        let keySource = "\(span.isDisplay)|\(isDarkTheme)|\(selectedMacros)|\(span.latexBody)"
+        let keySource = "\(isTable)|\(span.isDisplay)|\(isDarkTheme)|\(selectedMacros)|\(span.latexBody)"
         let digest = SHA256.hash(data: Data(keySource.utf8))
         let hash = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
 
@@ -44,6 +45,7 @@ public final class EquationPreviewService {
                     span: span,
                     customMacros: selectedMacros,
                     isDarkTheme: isDarkTheme,
+                    isTable: isTable,
                     customTeXBinPath: customTeXBinPath
                 )
                 let cost = image.representations.reduce(0) { $0 + $1.pixelsWide * $1.pixelsHigh * 4 }
@@ -81,6 +83,7 @@ public final class EquationPreviewService {
         span: MathSpan,
         customMacros: String,
         isDarkTheme: Bool,
+        isTable: Bool,
         customTeXBinPath: String?
     ) throws -> NSImage {
         let env = TeXEnvironment.shared
@@ -101,7 +104,9 @@ public final class EquationPreviewService {
         let environment = span.isDisplay && trimmed.range(
             of: #"^\\begin\{(?:equation|align|gather|multline)\*?\}"#, options: .regularExpression
         ) != nil
-        if environment {
+        if isTable {
+            body = trimmed
+        } else if environment {
             // Replace numbered environments with starred versions inside standalone preview to avoid awkward "(1)"
             let unnumbered = trimmed
                 .replacingOccurrences(of: "\\begin{equation}", with: "\\begin{equation*}")
@@ -122,9 +127,11 @@ public final class EquationPreviewService {
         let textColorCmd = isDarkTheme ? "\\definecolor{fg}{HTML}{ECEFF4}\\color{fg}" : "\\definecolor{fg}{HTML}{1F2328}\\color{fg}"
         // varwidth forces even a single inline glyph into a page-width box.
         let options = span.isDisplay ? "preview,border=6pt,varwidth=540pt" : "border=4pt"
+        let tablePackages = isTable ? #"\usepackage{array,booktabs,tabularx,graphicx}\IfFileExists{multirow.sty}{\usepackage{multirow}}{}"# : ""
         let texSource = """
         \\documentclass[\(options)]{standalone}
         \\usepackage{amsmath,amssymb,amsfonts,mathtools,bm,xcolor}
+        \(tablePackages)
         \(customMacros)
         \\begin{document}
         \(textColorCmd)
@@ -139,12 +146,23 @@ public final class EquationPreviewService {
         proc.executableURL = URL(fileURLWithPath: pdflatex)
         proc.arguments = ["-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "eq.tex"]
         proc.currentDirectoryURL = dir
-        proc.environment = env.buildEnvironment(customPath: customTeXBinPath)
+        var environmentValues = env.buildEnvironment(customPath: customTeXBinPath)
+        environmentValues["openin_any"] = "p"
+        environmentValues["openout_any"] = "p"
+        proc.environment = environmentValues
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         proc.standardInput = FileHandle.nullDevice
+        let finished = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in finished.signal() }
         try proc.run()
-        proc.waitUntilExit()
+        if finished.wait(timeout: .now() + 8) == .timedOut {
+            if proc.isRunning { proc.terminate() }
+            if finished.wait(timeout: .now() + 1) == .timedOut && proc.isRunning {
+                kill(proc.processIdentifier, SIGKILL)
+            }
+            throw ManuscriptError(L("Equation preview unavailable. Check the build log."))
+        }
 
         let pdfURL = dir.appendingPathComponent("eq.pdf")
         guard proc.terminationStatus == 0,

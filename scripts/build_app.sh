@@ -155,9 +155,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.3.3</string>
+    <string>2.3.4</string>
     <key>CFBundleVersion</key>
-    <string>2331</string>
+    <string>2341</string>
     <!-- Permit custom trust only for the pinned statistics host. PresenceTransport
          requires HTTPS on the exact port and refuses redirects. -->
     <key>NSAppTransportSecurity</key>

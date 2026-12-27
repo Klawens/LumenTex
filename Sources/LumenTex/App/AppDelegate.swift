@@ -124,6 +124,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenu.addItem(withTitle: L("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: L("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: L("Format"), action: #selector(formatSource), keyEquivalent: "").target = self
         editMenu.addItem(withTitle: L("Toggle Comment"), action: #selector(toggleComment), keyEquivalent: "/")
         editMenu.addItem(withTitle: L("Indent"), action: #selector(indentLines), keyEquivalent: "]")
         editMenu.addItem(withTitle: L("Outdent"), action: #selector(outdentLines), keyEquivalent: "[")
@@ -319,6 +320,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         mainWindowController.editorVC.closeActiveTab()
     }
+
+    @objc private func formatSource() { mainWindowController.formatSource() }
 
     @objc private func toggleComment() {
         mainWindowController.editorVC.textView.toggleCommentSelection()

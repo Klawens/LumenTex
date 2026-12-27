@@ -107,6 +107,8 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private let equationPopoverVC = EquationPopoverController()
     private let diagnosticPopover = NSPopover()
     private var activeHoverSpan: MathSpan?
+    private let referenceQueue = DispatchQueue(label:"com.lumentex.ref",qos:.userInitiated)
+    private var referenceWork: DispatchWorkItem?
     private var previewGeneration = 0
 
     public override func loadView() {
@@ -239,6 +241,9 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         textView.onCommitAutocomplete = { [weak self] in
             self?.autocompletePopup.commitSelected() ?? false
         }
+        textView.onHoverReference = { [weak self] hit, rect in
+            self?.showReference(hit, anchor:rect)
+        }
         textView.onHoverMathSpan = { [weak self] span, rect in
             self?.handleHoverMathSpan(span, anchorRect: rect)
         }
@@ -257,7 +262,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
         equationPopover.contentViewController = equationPopoverVC
         equationPopover.behavior = .semitransient
-        equationPopover.animates = true
+        equationPopover.animates = false
 
         diagnosticPopover.behavior = .transient
 
@@ -1213,6 +1218,39 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         }
     }
 
+    var canFormatSource: Bool {
+        guard let ext = activeTab?.url.pathExtension.lowercased() else { return false }
+        return ["tex", "ltx"].contains(ext)
+    }
+
+    /// One undo group. A selection constrains both sides of each break.
+    @discardableResult
+    func formatSentences() -> Int {
+        guard canFormatSource, textView.isEditable, !textView.hasMarkedText(),
+              textView.selectedRanges.count == 1 else { return 0 }
+        let selected = textView.selectedRange()
+        let edits = SentenceFormatter.edits(in: textView.string, selection: selected)
+        guard !edits.isEmpty else { return 0 }
+        textView.unfoldAll()
+        guard replaceRanges(edits) else { return 0 }
+        textView.undoManager?.setActionName(L("Format"))
+        let offset = edits.reduce(0) { $0 + $1.1.utf16.count - $1.0.length }
+        let next: NSRange
+        if selected.length > 0 {
+            next = NSRange(location: selected.location, length: selected.length + offset)
+        } else {
+            var caret = selected.location
+            for (range, value) in edits where range.location < selected.location {
+                caret += value.utf16.count - min(range.length, selected.location - range.location)
+            }
+            next = NSRange(location: caret, length: 0)
+        }
+        textView.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(next)
+        if next.length == 0 { textView.scrollRangeToVisible(next) }
+        return edits.count
+    }
+
     private func replaceAllMatches(with replacement: String) {
         guard !searchMatches.isEmpty else { return }
         if replaceRanges(searchMatches.map { ($0, replacement) }) {
@@ -1582,10 +1620,61 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
     private func resetEquationPreview() {
         textView.resetEquationHover()
-        if activeHoverSpan != nil { handleHoverMathSpan(nil, anchorRect: .zero) }
+        if activeHoverSpan != nil || referenceWork != nil { handleHoverMathSpan(nil, anchorRect: .zero) }
+    }
+
+    func showReference(_ hit: ReferenceHit, anchor: NSRect) {
+        guard let owner = delegate as? MainWindowController, let root = owner.projectRootURL,
+              let active = activeTab?.url else { return }
+        let main = owner.mainTexURL ?? active
+        let buffers = openUnsavedBuffers()
+        referenceWork?.cancel()
+        previewGeneration += 1
+        let generation = previewGeneration
+        let dark = currentEditorTheme().isDark
+        let path = AppSettings.shared.customTeXBinPath
+        equationPopover.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
+        equationPopoverVC.showLoading(L("Loading reference…"))
+        equationPopover.show(relativeTo: anchor, of:textView, preferredEdge:.minY)
+        let work = DispatchWorkItem { [weak self] in
+            let result = Result { () throws -> (ReferencePreview,NSImage?) in
+                let target = try ReferencePreview.resolve(key:hit.key,root:root,main:main,active:active,buffers:buffers)
+                if case .figure(let url) = target.content { return (target,ReferencePreview.thumbnail(url)) }
+                return (target,nil)
+            }
+            DispatchQueue.main.async {
+                guard let self, self.previewGeneration == generation else { return }
+                switch result {
+                case .failure(let error): self.equationPopoverVC.showError(error.localizedDescription)
+                case .success(let (target,image)):
+                    let body: String, table: Bool
+                    switch target.content {
+                    case .figure:
+                        if let image { self.equationPopoverVC.showImage(image,location:target.location) }
+                        else { self.equationPopoverVC.showSource(target) }
+                        return
+                    case .source: self.equationPopoverVC.showSource(target); return
+                    case .equation(let code): body = code; table = false
+                    case .table(let code): body = code; table = true
+                    }
+                    let span = MathSpan(range:hit.range,latexBody:body,isDisplay:!table)
+                    EquationPreviewService.shared.renderPreview(for:span,customMacros:target.macros,
+                        isDarkTheme:dark,customTeXBinPath:path,isTable:table) { [weak self] rendered in
+                        guard let self, self.previewGeneration == generation else { return }
+                        if case .success(let image) = rendered {
+                            self.equationPopoverVC.showImage(image,location:target.location)
+                        } else { self.equationPopoverVC.showSource(target) }
+                    }
+                }
+            }
+        }
+        referenceWork = work
+        referenceQueue.async(execute:work)
     }
 
     private func handleHoverMathSpan(_ span: MathSpan?, anchorRect: NSRect) {
+        referenceWork?.cancel()
+        referenceWork = nil
         previewGeneration += 1
         let generation = previewGeneration
         guard let span = span else {

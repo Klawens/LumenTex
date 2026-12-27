@@ -71,10 +71,12 @@ def declarations(sources, body):
     return "\n".join(v for k, v in definitions.items() if k in used)
 
 
-def document(span, sources, dark):
+def document(span, sources, dark, table=False):
     body, display = span
     macros = declarations(sources, body)
-    if display and re.match(r"\\begin\{" + _ENV + r"\}", body):
+    if table:
+        pass
+    elif display and re.match(r"\\begin\{" + _ENV + r"\}", body):
         body = re.sub(r"\\(begin|end)\{(equation|align|gather|multline)\}", r"\\\1{\2*}", body)
     elif display:
         body = "\\[\n" + body + "\n\\]"
@@ -85,6 +87,7 @@ def document(span, sources, dark):
     return "\n".join([
         "\\documentclass[" + options + "]{standalone}",
         r"\usepackage{amsmath,amssymb,amsfonts,mathtools,bm,xcolor}",
+        r"\usepackage{array,booktabs,tabularx,graphicx}\IfFileExists{multirow.sty}{\usepackage{multirow}}{}" if table else "",
         macros, r"\begin{document}", r"\definecolor{fg}{HTML}{" + color + r"}\color{fg}",
         body, r"\end{document}",
     ])
@@ -101,6 +104,7 @@ def render(source):
         (root / "eq.tex").write_text(source, encoding="utf-8")
         proc = subprocess.run(
             [compiler, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "eq.tex"],
+            env=dict(os.environ, openin_any="p", openout_any="p"),
             cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=12, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )

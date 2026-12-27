@@ -1,0 +1,94 @@
+[
+  [
+    "中英文标点",
+    "First sentence.  Second sentence. 中文一句。下一句。",
+    "First sentence.\nSecond sentence.\n中文一句。\n下一句。"
+  ],
+  [
+    "数字、单位、缩写",
+    "Dr. Chen et al. report 3.14 dB. See Fig. 2 and Eq. (5). Next.",
+    "Dr. Chen et al. report 3.14 dB.\nSee Fig. 2 and Eq. (5).\nNext."
+  ],
+  [
+    "缩写和省略号",
+    "A. Smith used e.g. two U.S. datasets... More. End.",
+    "A. Smith used e.g. two U.S. datasets... More.\nEnd."
+  ],
+  [
+    "路径和地址",
+    "See run.v2.tex and https://a.b/c.d. Read on.",
+    "See run.v2.tex and https://a.b/c.d.\nRead on."
+  ],
+  [
+    "引号",
+    "“第一句。”第二句。“Test.” Next.",
+    "“第一句。”\n第二句。\n“Test.”\nNext."
+  ],
+  [
+    "缩进换行",
+    "  First. Second.\r\n\r\n\t第三。第四。\r\n",
+    "  First.\r\n  Second.\r\n\r\n\t第三。\r\n\t第四。\r\n"
+  ],
+  [
+    "数学",
+    "Use $a. b$, \\(c. d\\), $$e. f$$ and \\[g. h\\]. More.",
+    "Use $a. b$, \\(c. d\\), $$e. f$$ and \\[g. h\\].\nMore."
+  ],
+  [
+    "宏和注释",
+    "\\section{One. Two.} \\url{a. b} \\verb|x. y|. Next. % Same. Line.",
+    "\\section{One. Two.} \\url{a. b} \\verb|x. y|.\nNext. % Same. Line."
+  ],
+  [
+    "环境",
+    "\\begin{align*}a. b\\end{align*}\n\\begin{tabular}{c}x. y\\end{tabular}\n\\begin{minted}{cpp}\nX. Y.\n\\end{minted}\nNow. Then.",
+    "\\begin{align*}a. b\\end{align*}\n\\begin{tabular}{c}x. y\\end{tabular}\n\\begin{minted}{cpp}\nX. Y.\n\\end{minted}\nNow.\nThen."
+  ],
+  [
+    "文档边界",
+    "\\documentclass{article}\nHead. Content.\n\\begin{document}\nBody. Next.\n\\end{document}\nAfter. Ignore.",
+    "\\documentclass{article}\nHead. Content.\n\\begin{document}\nBody.\nNext.\n\\end{document}\nAfter. Ignore."
+  ],
+  [
+    "选区",
+    "Left. 中文。第二句。Right. Last.",
+    "Left. 中文。\n第二句。Right. Last.",
+    "中文。第二句。"
+  ],
+  [
+    "选区从公式内部开始",
+    "🙂 $x. y$ results. Here. End.",
+    "🙂 $x. y$ results.\nHere. End.",
+    "x. y$ results. Here."
+  ],
+  [
+    "转义",
+    "Cost \\$5. Next. 50\\% accuracy. Final.",
+    "Cost \\$5.\nNext.\n50\\% accuracy.\nFinal."
+  ],
+  [
+    "未闭合公式",
+    "A test. $a. b",
+    "A test.\n$a. b"
+  ],
+  [
+    "命令开头的下一句",
+    "One. \\emph{Next}. Last.",
+    "One.\n\\emph{Next}.\nLast."
+  ],
+  [
+    "行末空白",
+    "One.    \nTwo.   ",
+    "One.    \nTwo.   "
+  ],
+  [
+    "编号列表",
+    "1. Intro. Next.\n2. Results.",
+    "1. Intro.\nNext.\n2. Results."
+  ],
+  [
+    "全角小数",
+    "数值为３．１４。继续。",
+    "数值为３．１４。\n继续。"
+  ]
+]

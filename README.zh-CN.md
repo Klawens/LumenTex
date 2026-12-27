@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>为科研写作、审阅和投稿准备设计的 LaTeX 编辑器</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.3/LumenTex-2.3.3-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.3/LumenTex-2.3.3-Windows-x64.zip"><strong>Windows x64 试用版 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.3">2.3.3 更新说明</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.4/LumenTex-2.3.4-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.4/LumenTex-2.3.4-Windows-x64.zip"><strong>Windows x64 试用版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.4">2.3.4 更新说明</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp; · &nbsp;
   <a href="README.md">English</a>
 </p>
@@ -18,6 +18,8 @@
 <p align="center"><a href="docs/images/workspace-dark.png">深色界面</a> &nbsp; / &nbsp; <a href="docs/images/workspace-light.png">浅色界面</a></p>
 
 读 PDF 时发现一句话需要改？按住 **⌘ 点击那句话**，光标就会跳到对应源码。改完按 **⌘J**，再看它落在版面的什么位置。你还可以在右侧打开原图，悬停预览公式，或从引用跳到文献定义。
+
+**2.3.4 更新**　悬停在 `\ref` 上直接查看引用的图片、表格或公式。点击行号选中整行，用顶部「格式化」将选区或当前文件的正文按句号分行。[查看用法](docs/guide.md#version-234)
 
 **2.3.3 更新**　可在编辑器内调整 Codex 推理强度，连续提问复用同一个连接。修复接受修改后整篇源码变黄的问题。Mac 版支持授权后的一键交接和免授权手动交接。[交接说明与平台差异](docs/guide.md#version-233)
 

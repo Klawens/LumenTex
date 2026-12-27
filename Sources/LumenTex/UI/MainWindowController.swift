@@ -40,6 +40,7 @@ public final class MainWindowController: NSWindowController,
     private let compileSpinner = NSProgressIndicator()
     private let cleanAuxButton = EditorialIconCapsule(symbolName: "trash", tooltip: L("Clean Residual Build Files (.aux, .log, .fdb_latexmk, cache) (⇧⌘K)"))
     private let dayNight = EditorialIconCapsule(symbolName: "circle.lefthalf.filled", tooltip: L("Switch the entire window between light and dark"))
+    private let formatButton = NSButton(title: L("Format"), target: nil, action: nil)
     private let symbolsButton = EditorialIconCapsule(glyphText: "∑", tooltip: L("Math Symbols & LaTeX Snippets (⌥⌘I)"))
     private let themeCapsuleButton = ThemeCapsuleButton()
 
@@ -383,6 +384,15 @@ public final class MainWindowController: NSWindowController,
             let dark = win.effectiveAppearance.bestMatch(from: [.darkAqua,.aqua]) == .darkAqua
             AppSettings.shared.editorThemeID = dark ? .paperLight : .oneDarkPro
         }
+        formatButton.bezelStyle = .texturedRounded
+        formatButton.contentTintColor = .labelColor
+        formatButton.image = NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: nil)
+        formatButton.imagePosition = .imageLeading
+        formatButton.font = .systemFont(ofSize: 12, weight: .medium)
+        formatButton.target = self
+        formatButton.action = #selector(formatSource)
+        formatButton.toolTip = L("One sentence per line in the selection or current file")
+        formatButton.isEnabled = false
         sidebarButton.onPress = { [weak self] in self?.toggleSidebar() }
         openFolderButton.onPress = { [weak self] in self?.openProjectDialog() }
 
@@ -652,7 +662,7 @@ public final class MainWindowController: NSWindowController,
             item.view = stack
         case ToolbarID.rightGroup:
             item.label = L("Studio")
-            let stack = NSStackView(views: [symbolsButton, dayNight, themeCapsuleButton])
+            let stack = NSStackView(views: [formatButton, symbolsButton, dayNight, themeCapsuleButton])
             stack.orientation = .horizontal
             stack.spacing = 7
             stack.alignment = .centerY
@@ -1103,6 +1113,14 @@ public final class MainWindowController: NSWindowController,
         }
     }
 
+    @objc func formatSource() {
+        guard editorVC.canFormatSource else { NSSound.beep(); return }
+        let count = editorVC.formatSentences()
+        if !isCompiling {
+            statusBuildLabel.stringValue = count == 0 ? L("No sentence breaks added") : L("Line breaks added: %@", String(count))
+        }
+    }
+
     @objc public func toggleSymbolPicker() {
         if symbolPopover.isShown {
             symbolPopover.close()
@@ -1206,6 +1224,7 @@ public final class MainWindowController: NSWindowController,
     // MARK: - EditorPaneDelegate
 
     public func editorPane(_ pane: EditorPaneViewController, didChangeActiveDocument url: URL?, content: String) {
+        formatButton.isEnabled = pane.canFormatSource
         sidebarVC.markActiveFile(url)
         outlineGeneration += 1
         outlineWork?.cancel()

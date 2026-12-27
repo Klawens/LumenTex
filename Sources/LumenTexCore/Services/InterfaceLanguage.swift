@@ -66,6 +66,10 @@ Cut|剪切|カット|오려두기|Ausschneiden
 Copy|复制|コピー|복사|Kopieren
 Paste|粘贴|ペースト|붙여넣기|Einsetzen
 Select All|全选|すべて選択|모두 선택|Alles auswählen
+Format|格式化|整形|서식|Formatieren
+One sentence per line in the selection or current file|选区内每句一行，未选择时处理当前文件|選択範囲または現在のファイルを一文ずつ改行|선택 영역 또는 현재 파일에서 한 문장씩 줄 바꿈|Ein Satz pro Zeile in Auswahl oder aktueller Datei
+No sentence breaks added|没有新增换行|改行の追加なし|추가한 줄 바꿈 없음|Keine neuen Umbrüche
+Line breaks added: %@|已换行 %@ 处|%@ 件の改行を追加|줄 바꿈 %@개 추가|%@ Umbrüche eingefügt
 Toggle Comment|切换注释|コメント切替|주석 전환|Kommentar umschalten
 Indent|增加缩进|インデントを増やす|들여쓰기|Einrücken
 Outdent|减少缩进|インデントを減らす|내어쓰기|Ausrücken
@@ -244,6 +248,11 @@ Missing preview dependency: %@|公式预览缺少 %@|プレビューに %@ が�
 Unknown command in preview: %@|预览无法识别命令 %@|未定義のコマンド %@|알 수 없는 명령 %@|Unbekannter Befehl in der Vorschau %@
 Unknown command in equation preview.|预览中有未定义的命令。|未定義のコマンドがあります。|정의되지 않은 명령이 있습니다.|Unbekannter Befehl in der Formelvorschau.
 Select an equation or place the cursor inside it.|请选中公式或将光标放入公式。|数式を選択するか、数式内にカーソルを置いてください。|수식을 선택하거나 수식 안에 커서를 놓으세요.|Formel auswählen oder Cursor in die Formel setzen.
+Loading reference…|正在加载引用…|参照を読み込み中…|참조 불러오는 중…|Verweis wird geladen …
+Duplicate label: %@|标签重复：%@|ラベル重複：%@|중복 레이블 %@|Doppeltes Label %@
+Label not found: %@|未找到标签：%@|ラベルがありません：%@|레이블 없음 %@|Label nicht gefunden %@
+Image not found in project: %@|项目内未找到图片：%@|画像がありません：%@|프로젝트 이미지 없음 %@|Bild fehlt im Projekt %@
+Reference scan limit reached.|引用扫描超出限制。|参照検索の上限です。|검색 한도 초과.|Suchlimit erreicht.
 Rendering equation...|正在渲染公式…|数式を描画中…|수식 렌더링 중…|Formel wird gerendert …
 Replace|替换|置換|바꾸기|Ersetzen
 All|全部|すべて|전체|Alle

@@ -33,6 +33,8 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
     private var trackingArea: NSTrackingArea?
     private var hoverTimer: Timer?
     private var lastHoveredMathSpan: MathSpan?
+    private var lastReference: ReferenceHit?
+    var onHoverReference: ((ReferenceHit, NSRect) -> Void)?
 
     public override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
         super.init(frame: frameRect, textContainer: container)
@@ -496,6 +498,7 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
     func resetEquationHover() {
         hoverTimer?.invalidate()
         hoverTimer = nil
+        lastReference = nil
         lastHoveredMathSpan = nil
     }
 
@@ -506,33 +509,36 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
         let pt = convert(event.locationInWindow, from: nil)
         let charIdx = characterIndexForInsertion(at: pt)
 
-        if let span = LaTeXIntelligence.shared.findMathSpan(in: string, at: charIdx) {
-            hoverTimer?.invalidate()
-            if span == lastHoveredMathSpan { return }
-            hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
-                guard let self = self else { return }
-                self.lastHoveredMathSpan = span
-                let anchor = self.boundingRect(for: span.range)
-                self.onHoverMathSpan?(span, anchor)
+        hoverTimer?.invalidate()
+        if let hit = ReferencePreview.hit(in: string, at: charIdx) {
+            if lastReference == hit { return }
+            dismissHover()
+            hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                self.lastReference = hit
+                self.onHoverReference?(hit, self.boundingRect(for: hit.range))
             }
-        } else {
-            hoverTimer?.invalidate()
-            hoverTimer = nil
-            if lastHoveredMathSpan != nil {
-                lastHoveredMathSpan = nil
-                onHoverMathSpan?(nil, .zero)
-            }
+            return
         }
+        if let span = lastHoveredMathSpan, NSLocationInRange(charIdx, span.range) { return }
+        dismissHover()
+        // Avoid running whole-document math regexes on every mouse event.
+        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
+            guard let self, let span = LaTeXIntelligence.shared.findMathSpan(in:self.string,at:charIdx) else { return }
+            self.lastHoveredMathSpan = span
+            self.onHoverMathSpan?(span,self.boundingRect(for:span.range))
+        }
+    }
+
+    private func dismissHover() {
+        let visible = lastReference != nil || lastHoveredMathSpan != nil
+        resetEquationHover()
+        if visible { onHoverMathSpan?(nil, .zero) }
     }
 
     public override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        hoverTimer?.invalidate()
-        hoverTimer = nil
-        if lastHoveredMathSpan != nil {
-            lastHoveredMathSpan = nil
-            onHoverMathSpan?(nil, .zero)
-        }
+        dismissHover()
     }
 
     public func boundingRect(for charRange: NSRange) -> NSRect {

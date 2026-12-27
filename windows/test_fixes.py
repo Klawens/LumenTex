@@ -82,3 +82,56 @@ class EffortTests(unittest.TestCase):
         self.assertEqual(services.effort_options(models), ["high"])
         self.assertEqual(services.effort_options(models, "second"), ["medium"])
         self.assertEqual(services.effort_options(models, "unknown"), [])
+
+class FormattingTests(unittest.TestCase):
+    def test_shared_sentence_cases(self):
+        import json
+        from pathlib import Path
+        import formatting
+        fixture = Path(__file__).resolve().parents[1] / "Tests/Fixtures/sentences.json"
+        for label, text, expected, *selection in json.loads(fixture.read_text(encoding="utf-8")):
+            with self.subTest(label=label):
+                start = text.index(selection[0]) if selection else 0
+                end = start + len(selection[0]) if selection else len(text)
+                for a,b,replacement in reversed(formatting.edits(text, start, end)):
+                    text = text[:a] + replacement + text[b:]
+                self.assertEqual(text, expected)
+                if not selection:
+                    self.assertFalse(formatting.edits(text))
+
+class RefPreviewTests(unittest.TestCase):
+    def test_key_and_scope(self):
+        import references
+        self.assertEqual(references.hit(r"\cref{one, two}", 12), "two")
+        self.assertIsNone(references.hit(r"% \ref{skip}", 9))
+        self.assertIsNone(references.hit(r"\verb|\ref{skip}|", 10))
+
+    def test_crossfile(self):
+        import tempfile, references
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            main, part = root/"paper.tex", root/"section.tex"
+            (root/"figures").mkdir()
+            image = root/"figures"/"sample.pdf"
+            image.write_bytes(b"%PDF")
+            main.write_text(r"\graphicspath{{figures/}}\input{section} % \label{img}")
+            part.write_text("old")
+            text = r"""
+            \begin{figure}\includegraphics[width=\linewidth]{sample}\label{img}\end{figure}
+            \begin{equation}x=2\label{formula}\end{equation}
+            \begin{table*}\label{value}\begin{tabular}{cc}A&B\\\end{tabular}\end{table*}
+            \begin{figure}\includegraphics{missing}\label{bad}\end{figure}
+            \input{paper}
+            """
+            def find(key,extra=""):
+                return references.resolve(key,root,main,main,{part:text+extra})
+            self.assertEqual(find("img")[:2], ("figure",image))
+            self.assertEqual(find("img",r"\label{img}")[0],"message")
+            self.assertEqual(find("formula")[0],"equation")
+            self.assertEqual(find("value")[0],"table")
+            self.assertEqual(find("bad")[0],"message")
+            self.assertEqual(find("unknown")[0],"message")
+            if shutil.which("pdflatex"):
+                snippet = equations.document((find("value")[1], False),[],True,table=True)
+                self.assertTrue(equations.render(snippet).startswith(b"%PDF"))

@@ -28,6 +28,7 @@ public final class LineNumberGutterView: NSView {
 
     public private(set) var gutterWidth: CGFloat = 32
 
+    private var numberHitRects: [(row: Int, rect: NSRect)] = []
     private var foldHitRects: [(line: Int, rect: NSRect)] = []
     private var diagnosticHitRects: [(line: Int, rect: NSRect)] = []
 
@@ -119,6 +120,7 @@ public final class LineNumberGutterView: NSView {
     }
 
     public override func mouseDown(with event: NSEvent) {
+        displayIfNeeded()
         let pt = convert(event.locationInWindow, from: nil)
         for entry in foldHitRects where entry.rect.contains(pt) {
             onToggleFold?(entry.line)
@@ -129,6 +131,12 @@ public final class LineNumberGutterView: NSView {
                 onClickDiagnostic?(entry.line, diags, entry.rect)
                 return
             }
+        }
+        if let tv = textView, let hit = numberHitRects.first(where: { $0.rect.contains(pt) }),
+           let range = lines.range(row: hit.row), NSMaxRange(range) <= (tv.string as NSString).length {
+            window?.makeFirstResponder(tv)
+            tv.setSelectedRange(range)
+            return
         }
         super.mouseDown(with: event)
     }
@@ -141,6 +149,7 @@ public final class LineNumberGutterView: NSView {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSBezierPath(rect: bounds).addClip()
+        numberHitRects.removeAll(keepingCapacity: true)
         foldHitRects.removeAll()
         diagnosticHitRects.removeAll()
 
@@ -197,6 +206,7 @@ public final class LineNumberGutterView: NSView {
                     lineRect.origin.y += textOrigin.y - visibleRect.origin.y
 
                     guard lineRect.midY >= bounds.minY, lineRect.midY <= bounds.maxY else { continue }
+                    numberHitRects.append((row, NSRect(x: 0, y: lineRect.minY, width: bounds.width, height: lineRect.height)))
                     let isCurrent = selectedRow == row
 
                     // 1. Diagnostic dot on far left
@@ -256,6 +266,7 @@ public final class LineNumberGutterView: NSView {
             let extraRect = layoutManager.extraLineFragmentRect
             if extraRect.height > 0 {
                 let y = extraRect.origin.y + textOrigin.y - visibleRect.origin.y + 1
+                numberHitRects.append((lineNumber - 1, NSRect(x: 0, y: y - 1, width: bounds.width, height: extraRect.height)))
                 let isCurrent = selectedLoc == nsString.length
                 let label = "\(lineNumber)" as NSString
                 let attrs = isCurrent ? activeAttrs : normalAttrs
