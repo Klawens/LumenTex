@@ -26,6 +26,8 @@ if (BASE / "PySide6").is_dir():
 from PySide6.QtCore import (
     Qt,
     QObject,
+    QEvent,
+    QPoint,
     QSettings,
     QTimer,
     Signal,
@@ -35,6 +37,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
+    QCursor,
     QPainter,
     QFont,
     QFontDatabase,
@@ -263,13 +266,14 @@ class Editor(QPlainTextEdit):
 
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
-        self.owner.hide_equation()
         if self.path.suffix.lower() in (".tex", ".ltx") and not event.buttons():
-            self.owner.hover_position = event.position().toPoint()
-            self.owner.hover_timer.start(450)
+            self.owner.move_preview(self, event.position().toPoint())
 
     def leaveEvent(self, event):
-        self.owner.hide_equation()
+        if self is self.owner.current():
+            pos = self.viewport().mapFromGlobal(QCursor.pos())
+            if not self.viewport().rect().contains(pos):
+                self.owner.defer_preview_close()
         super().leaveEvent(event)
 
     def reload(self):
@@ -296,6 +300,8 @@ class Editor(QPlainTextEdit):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, "gutter"):
+            if self is self.owner.current():
+                self.owner.hide_equation()
             self.gutter.setGeometry(0, 0, 42, self.height())
 
     def complete_word(self, word):
@@ -447,7 +453,20 @@ class Window(QMainWindow):
         self.editors.tabCloseRequested.connect(self.close_tab)
         self.editors.currentChanged.connect(self.schedule)
         self.equation_token = 0
-        self.math_tip = QLabel(self, Qt.ToolTip)
+        # A transparent-to-input child cannot steal focus or cause a tooltip
+        # window to fire leaveEvent while a preview is rendering.
+        self.math_tip = QLabel(self)
+        self.math_tip.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.math_tip.setFocusPolicy(Qt.NoFocus)
+        self.math_tip.setAlignment(Qt.AlignCenter)
+        self.math_tip.hide()
+        self.preview_range = None
+        self.preview_key = None
+        self.pending_ref = None
+        self.hover_position = None
+        self.dismiss_timer = QTimer(self)
+        self.dismiss_timer.setSingleShot(True)
+        self.dismiss_timer.timeout.connect(self.dismiss_preview)
         self.math_tip.setTextFormat(Qt.PlainText)
         self.math_tip.setMaximumWidth(580)
         self.math_tip.setWordWrap(True)
@@ -1218,10 +1237,64 @@ class Window(QMainWindow):
             if ok:
                 self.current().insertPlainText(val)
 
-    def hide_equation(self, *_):
-        self.equation_token += 1
+    def changeEvent(self, event):
+        if event.type() == QEvent.ActivationChange and not self.isActiveWindow() and hasattr(self, "hover_timer"):
+            self.hide_equation()
+        super().changeEvent(event)
+
+    @staticmethod
+    def ref_at(cursor):
+        block = cursor.block()
+        text = block.text()
+        pos = len(text.encode("utf-16-le")[:2*cursor.positionInBlock()].decode("utf-16-le", "ignore"))
+        match = references.locate(text, pos)
+        if not match:
+            return None
+        key, start, end = match
+        offset = block.position()
+        return (key, offset + len(text[:start].encode("utf-16-le")) // 2,
+                offset + len(text[:end].encode("utf-16-le")) // 2)
+
+    def move_preview(self, editor, point):
+        if editor is not self.current():
+            return
+        if self.math_tip.isVisible() and self.math_tip.geometry().adjusted(-3, -4, 3, 4).contains(
+                editor.viewport().mapTo(self, point)):
+            self.hover_timer.stop()
+            self.dismiss_timer.stop()
+            self.pending_ref = None
+            return
+        cursor = editor.cursorForPosition(point)
+        ref = self.ref_at(cursor)
+        self.hover_position = point
+        if self.preview_range and self.preview_range[0] <= cursor.position() <= self.preview_range[1]:
+            if (ref[0] if ref else None) == self.preview_key:
+                self.hover_timer.stop()
+                self.dismiss_timer.stop()
+                self.pending_ref = None
+                return
+        if ref and ref == self.pending_ref and self.hover_timer.isActive():
+            return
+        self.defer_preview_close()
+        self.pending_ref = ref
+        self.hover_timer.start(400 if ref else 450)
+
+    def defer_preview_close(self):
         self.hover_timer.stop()
+        self.pending_ref = None
+        if self.preview_range and not self.dismiss_timer.isActive():
+            self.dismiss_timer.start(220)
+
+    def dismiss_preview(self):
+        self.dismiss_timer.stop()
+        self.equation_token += 1
+        self.preview_range = self.preview_key = None
         self.math_tip.hide()
+
+    def hide_equation(self, *_):
+        self.hover_timer.stop()
+        self.pending_ref = None
+        self.dismiss_preview()
 
     def equation(self, point=None):
         e = self.current()
@@ -1231,10 +1304,18 @@ class Window(QMainWindow):
         token = self.equation_token
         cursor = e.textCursor() if point is None else e.cursorForPosition(point)
         active = e.toPlainText()
-        key = references.hit(cursor.block().text(), len(cursor.block().text().encode("utf-16-le")
-                             [:2*cursor.positionInBlock()].decode("utf-16-le", "ignore")))
-        span = None if key else equations.equation_at(active, cursor.position(), cursor.selectedText() if point is None else "")
-        if not span and not key:
+        ref = self.ref_at(cursor)
+        key = ref[0] if ref else None
+        selection = cursor.selectedText() if point is None else ""
+        found = None if key else equations.locate(active, cursor.position(), selection)
+        span = found[0] if found else None
+        if ref:
+            self.preview_key = key
+            self.preview_range = ref[1:]
+        elif found:
+            self.preview_range = ((cursor.selectionStart(), cursor.selectionEnd()) if selection else
+                                  tuple(len(active[:n].encode("utf-16-le")) // 2 for n in found[1:]))
+        else:
             if point is None:
                 self.status.setText(tr("Select an equation or place the cursor inside it."))
             return
@@ -1242,19 +1323,23 @@ class Window(QMainWindow):
         root = self.root
         buffers = {tab.path: tab.toPlainText() for tab in self.all_editors() if key or tab.path == main}
         dark = self.theme.currentText() not in ("Apple White", "Nature Light", "Solarized", "Latte")
-        position = e.viewport().mapToGlobal(e.cursorRect(cursor).bottomLeft())
-        screen = e.screen().availableGeometry()
         tip = self.math_tip
-        tip.setStyleSheet("border: 1px solid #868996; border-radius: 6px; padding: 3px")
+        bg = "#2b2b2b" if dark else "#ffffff"
+        tip.setStyleSheet(f"background: {bg}; border: 1px solid #868996; border-radius: 8px; padding: 3px")
+        anchor = e.cursorRect(cursor)
 
         def show():
+            area = e.viewport().rect().adjusted(4, 4, -4, -4)
+            below = area.bottom() - anchor.bottom() - 6
+            above = anchor.top() - area.top() - 6
+            tip.setMaximumSize(max(1, min(580, area.width())), max(44, below, above))
             tip.adjustSize()
-            x = min(position.x(), screen.right() - tip.width())
-            y = position.y() + 6
-            if y + tip.height() > screen.bottom():
-                y = position.y() - tip.height() - 32
-            tip.move(max(screen.left(), x), max(screen.top(), y))
+            x = max(area.left(), min(anchor.center().x() - tip.width() // 2, area.right() - tip.width()))
+            y = anchor.bottom() + 6 if below >= tip.height() else anchor.top() - 6 - tip.height()
+            y = max(area.top(), min(y, area.bottom() - tip.height()))
+            tip.move(e.viewport().mapTo(self, QPoint(x, y)))
             tip.show()
+            tip.raise_()
 
         def work():
             if key:
@@ -1285,7 +1370,6 @@ class Window(QMainWindow):
                 return
             kind, data, location = result
             try:
-                tip.setToolTip(location)
                 if kind == "text":
                     tip.setText(data)
                     show()
@@ -1294,7 +1378,9 @@ class Window(QMainWindow):
                     image = QImage.fromData(data)
                     if image.isNull():
                         return failure(location)
-                    pixmap = QPixmap.fromImage(image.scaled(1000, 520, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                    max_w = max(40, min(500, e.viewport().width() - 32))
+                    max_h = max(40, min(260, e.viewport().height() // 2 - 52))
+                    pixmap = QPixmap.fromImage(image.scaled(2*max_w, 2*max_h, Qt.KeepAspectRatio, Qt.SmoothTransformation))
                     pixmap.setDevicePixelRatio(2)
                     tip.setPixmap(pixmap)
                     show()
@@ -1302,7 +1388,9 @@ class Window(QMainWindow):
                 doc = pdfium.PdfDocument(data)
                 page = doc[0]
                 width, height = page.get_size()
-                scale = min(1.65, 550 / width, 250 / height)
+                max_w = max(40, min(550, e.viewport().width() - 32))
+                max_h = max(40, min(250, e.viewport().height() // 2 - 52))
+                scale = min(1.65, max_w / width, max_h / height)
                 bg = (32, 33, 37, 255) if dark and kind != "figure_pdf" else (250, 250, 250, 255)
                 bmp = page.render(scale=2 * scale, rev_byteorder=True, prefer_bgrx=True, fill_color=bg)
                 fmt = QImage.Format_RGB888 if bmp.n_channels == 3 else QImage.Format_RGBX8888

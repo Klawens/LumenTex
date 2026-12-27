@@ -1,7 +1,58 @@
 import LumenTexCore
 import AppKit
 
+// A read-only preview belongs to the editor. A separate popover window can
+// change the key window or send mouseExited while its image is resizing.
+private final class PreviewSurface: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var acceptsFirstResponder: Bool { false }
+}
+
 public final class EquationPopoverController: NSViewController {
+    private weak var source: CodeTextView?
+    private var anchor = NSRect.zero
+
+    func present(at rect: NSRect, in editor: CodeTextView, dark: Bool) {
+        guard let container = editor.enclosingScrollView?.superview else { return }
+        source = editor
+        anchor = rect
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        view.layer?.backgroundColor = (dark ? NSColor(calibratedWhite: 0.17, alpha: 1) : NSColor.white).cgColor
+        if view.superview !== container {
+            container.addSubview(view, positioned: .above, relativeTo: nil)
+        }
+        positionPreview()
+    }
+
+    func dismiss() {
+        guard isViewLoaded else { return }
+        spinner.stopAnimation(nil)
+        view.removeFromSuperview()
+        source = nil
+    }
+
+    func isOverCard(_ point: NSPoint) -> Bool {
+        guard let source, let parent = view.superview else { return false }
+        let card = source.convert(view.frame, from: parent)
+        return card.insetBy(dx: -3, dy: -4).contains(point)
+    }
+
+    func isOverAnchor(_ point: NSPoint) -> Bool {
+        source != nil && anchor.insetBy(dx: -3, dy: -4).contains(point)
+    }
+
+    private func resizePreview(_ size: NSSize) {
+        preferredContentSize = size
+        positionPreview()
+    }
+
+    private func positionPreview() {
+        guard let source, let parent = view.superview,
+              let frame = HoverPreviewLayout.frame(anchor: anchor, visible: source.visibleRect,
+                                                   preferred: preferredContentSize) else { return }
+        view.frame = source.convert(frame, to: parent).integral
+    }
+
     private let imageView = NSImageView()
     private let caption = NSTextField(labelWithString: "")
     private var imageBottom: NSLayoutConstraint!
@@ -9,9 +60,17 @@ public final class EquationPopoverController: NSViewController {
     private let spinner = NSProgressIndicator()
 
     public override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 64))
+        let surface = PreviewSurface(frame: NSRect(x: 0, y: 0, width: 220, height: 64))
+        surface.wantsLayer = true
+        surface.layer?.cornerRadius = 10
+        surface.layer?.masksToBounds = true
+        surface.layer?.borderWidth = 1
+        surface.layer?.borderColor = NSColor.gray.withAlphaComponent(0.35).cgColor
+        view = surface
 
         imageView.imageScaling = .scaleProportionallyDown
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.isHidden = true
 
@@ -70,7 +129,7 @@ public final class EquationPopoverController: NSViewController {
         statusLabel.textColor = .secondaryLabelColor
         spinner.isHidden = false
         spinner.startAnimation(nil)
-        preferredContentSize = NSSize(width: 210, height: 48)
+        resizePreview(NSSize(width: 210, height: 48))
     }
 
     public func showImage(_ image: NSImage, location: String? = nil) {
@@ -83,17 +142,17 @@ public final class EquationPopoverController: NSViewController {
         statusLabel.isHidden = true
         imageView.image = image
         imageView.isHidden = false
-        preferredContentSize = NSSize(
+        resizePreview(NSSize(
             width: min(max(image.size.width + 24, location == nil ? 100 : 240), 584),
             height: min(max(image.size.height + 20, 44), 280) + (location == nil ? 0 : 18)
-        )
+        ))
     }
 
     public func showSource(_ target: ReferencePreview) {
         showError(target.location + "\n" + target.excerpt)
         statusLabel.maximumNumberOfLines = 7
         statusLabel.textColor = .labelColor
-        preferredContentSize = NSSize(width: 380, height: 126)
+        resizePreview(NSSize(width: 380, height: 126))
     }
 
     public func showError(_ message: String) {
@@ -104,6 +163,6 @@ public final class EquationPopoverController: NSViewController {
         statusLabel.isHidden = false
         statusLabel.stringValue = message
         statusLabel.textColor = .systemRed
-        preferredContentSize = NSSize(width: 280, height: 56)
+        resizePreview(NSSize(width: 280, height: 56))
     }
 }

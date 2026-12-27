@@ -103,7 +103,6 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     private var macroSourceURL: URL?
 
     private let autocompletePopup = AutocompletePopupController()
-    private let equationPopover = NSPopover()
     private let equationPopoverVC = EquationPopoverController()
     private let diagnosticPopover = NSPopover()
     private var activeHoverSpan: MathSpan?
@@ -260,9 +259,13 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             self?.applyCompletion(item, replaceRange: range)
         }
 
-        equationPopover.contentViewController = equationPopoverVC
-        equationPopover.behavior = .semitransient
-        equationPopover.animates = false
+        textView.isOverPreviewCard = { [weak self] in self?.equationPopoverVC.isOverCard($0) ?? false }
+        textView.isOverPreviewAnchor = { [weak self] in self?.equationPopoverVC.isOverAnchor($0) ?? false }
+        textView.onDismissPreview = { [weak self] in self?.resetEquationPreview() }
+        NotificationCenter.default.addObserver(self, selector: #selector(previewBoundsChanged(_:)),
+            name: NSView.boundsDidChangeNotification, object: editorScrollView.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(previewWindowResigned(_:)),
+            name: NSWindow.didResignKeyNotification, object: nil)
 
         diagnosticPopover.behavior = .transient
 
@@ -1618,6 +1621,12 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         }
     }
 
+    @objc private func previewBoundsChanged(_ note: Notification) { resetEquationPreview() }
+
+    @objc private func previewWindowResigned(_ note: Notification) {
+        if let window = note.object as? NSWindow, window === textView.window { resetEquationPreview() }
+    }
+
     private func resetEquationPreview() {
         textView.resetEquationHover()
         if activeHoverSpan != nil || referenceWork != nil { handleHoverMathSpan(nil, anchorRect: .zero) }
@@ -1633,9 +1642,8 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         let generation = previewGeneration
         let dark = currentEditorTheme().isDark
         let path = AppSettings.shared.customTeXBinPath
-        equationPopover.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
         equationPopoverVC.showLoading(L("Loading reference…"))
-        equationPopover.show(relativeTo: anchor, of:textView, preferredEdge:.minY)
+        equationPopoverVC.present(at:anchor,in:textView,dark:dark)
         let work = DispatchWorkItem { [weak self] in
             let result = Result { () throws -> (ReferencePreview,NSImage?) in
                 let target = try ReferencePreview.resolve(key:hit.key,root:root,main:main,active:active,buffers:buffers)
@@ -1679,20 +1687,17 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         let generation = previewGeneration
         guard let span = span else {
             activeHoverSpan = nil
-            if equationPopover.isShown {
-                equationPopover.close()
-            }
+            equationPopoverVC.dismiss()
             return
         }
 
         activeHoverSpan = span
         let theme = currentEditorTheme()
-        equationPopover.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
         equationPopoverVC.showLoading()
 
         let clampedRect = anchorRect.intersection(textView.visibleRect)
         let showRect = clampedRect.isEmpty ? anchorRect : clampedRect
-        equationPopover.show(relativeTo: showRect, of: textView, preferredEdge: .minY)
+        equationPopoverVC.present(at:showRect,in:textView,dark:theme.isDark)
 
         // Prefer the open buffer over its disk snapshot, including unsaved macro changes.
         let intel = LaTeXIntelligence.shared

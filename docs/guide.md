@@ -2,6 +2,10 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Version 2.3.5
+
+On macOS and Windows, keep the pointer over a reference or move it directly into the preview to read it. A short delay lets you cross the gap without closing the preview. Move away, press Esc or scroll to dismiss it. If you switch references before rendering finishes, the earlier result is discarded.
+
 ## Version 2.3.4
 
 Hover over a label in `\ref`, `\eqref`, `\autoref`, `\cref` or `\Cref`. For a comma-separated list, point at the key you want. LumenTex follows literal `\input`, `\include` and `\subfile` paths from the main file and checks the active document. Unsaved text in open tabs takes precedence. Duplicate and missing labels produce a message.

@@ -127,4 +127,4 @@ subprocess.run(
     cwd=build,
     check=True,
 )
-shutil.make_archive(str(dest / "LumenTex-2.3.4-Windows-x64"), "zip", build, "LumenTex")
+shutil.make_archive(str(dest / "LumenTex-2.3.5-Windows-x64"), "zip", build, "LumenTex")

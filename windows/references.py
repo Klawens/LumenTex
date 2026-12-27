@@ -22,15 +22,21 @@ def mask(text):
     return IGNORED.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
 
 
-def hit(text, position):
+def locate(text, position):
     for m in REF.finditer(text):
         if m.start() <= position <= m.end():
             if mask(text)[m.start()] != "\\":
                 return None
             keys = m[1].split(",")
             index = text[m.start(1):max(m.start(1), min(m.end(1), position))].count(",")
-            return keys[index].strip() or None
+            key = keys[index].strip()
+            return (key, m.start(), m.end()) if key else None
     return None
+
+
+def hit(text, position):
+    result = locate(text, position)
+    return result[0] if result else None
 
 
 def resolve(key, root, main, current, buffers):

@@ -23,7 +23,7 @@ _DECLARATION = re.compile(
 _COMMAND = re.compile(r"\\(?:[A-Za-z@]+|.)")
 
 
-def equation_at(text, utf16_position=0, selection=""):
+def locate(text, utf16_position=0, selection=""):
     if selection:
         text = selection.replace("\u2029", "\n").strip()
     pos = len(text.encode("utf-16-le")[:2 * utf16_position].decode("utf-16-le", "ignore"))
@@ -34,10 +34,15 @@ def equation_at(text, utf16_position=0, selection=""):
             if (selection and m.span() == (0, len(text))) or (not selection and m.start() <= pos <= m.end()):
                 value = (m[0] if i == 0 else m[1]).strip()
                 if value:
-                    return value, i < 3
+                    return (value, i < 3), m.start(), m.end()
     if selection and text and "$" not in text:
-        return text, False
+        return (text, False), 0, len(text)
     return None
+
+
+def equation_at(text, utf16_position=0, selection=""):
+    result = locate(text, utf16_position, selection)
+    return result[0] if result else None
 
 
 def declarations(sources, body):

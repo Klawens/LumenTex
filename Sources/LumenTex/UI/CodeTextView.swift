@@ -32,8 +32,13 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
     // Hover math preview state
     private var trackingArea: NSTrackingArea?
     private var hoverTimer: Timer?
+    private var dismissTimer: Timer?
+    var isOverPreviewCard: ((NSPoint) -> Bool)?
+    var isOverPreviewAnchor: ((NSPoint) -> Bool)?
+    var onDismissPreview: (() -> Void)?
     private var lastHoveredMathSpan: MathSpan?
     private var lastReference: ReferenceHit?
+    private var pendingReference: ReferenceHit?
     var onHoverReference: ((ReferenceHit, NSRect) -> Void)?
 
     public override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
@@ -48,6 +53,7 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
 
     deinit {
         hoverTimer?.invalidate()
+        dismissTimer?.invalidate()
         NSSpellChecker.shared.closeSpellDocument(withTag: spellTag)
     }
 
@@ -498,7 +504,9 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
     func resetEquationHover() {
         hoverTimer?.invalidate()
         hoverTimer = nil
+        cancelDismissal()
         lastReference = nil
+        pendingReference = nil
         lastHoveredMathSpan = nil
     }
 
@@ -507,26 +515,57 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
         guard fileKind == .latex else { return }
 
         let pt = convert(event.locationInWindow, from: nil)
+        if isOverPreviewCard?(pt) == true {
+            hoverTimer?.invalidate()
+            cancelDismissal()
+            return
+        }
         let charIdx = characterIndexForInsertion(at: pt)
-
+        let hit = ReferencePreview.hit(in: string, at: charIdx)
+        // Small movements over one reference must not restart the dwell timer.
+        if let hit, pendingReference == hit, hoverTimer?.isValid == true { return }
+        pendingReference = nil
         hoverTimer?.invalidate()
-        if let hit = ReferencePreview.hit(in: string, at: charIdx) {
-            if lastReference == hit { return }
+        if let hit {
+            if lastReference == hit { cancelDismissal(); return }
             dismissHover()
+            pendingReference = hit
             hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
-                guard let self else { return }
+                guard let self, self.pendingReference == hit else { return }
+                self.pendingReference = nil
                 self.lastReference = hit
                 self.onHoverReference?(hit, self.boundingRect(for: hit.range))
             }
             return
         }
-        if let span = lastHoveredMathSpan, NSLocationInRange(charIdx, span.range) { return }
-        dismissHover()
+        if isOverPreviewAnchor?(pt) == true ||
+            lastHoveredMathSpan.map({ NSLocationInRange(charIdx, $0.range) }) == true {
+            cancelDismissal()
+            return
+        }
+        scheduleDismissal()
         // Avoid running whole-document math regexes on every mouse event.
         hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
             guard let self, let span = LaTeXIntelligence.shared.findMathSpan(in:self.string,at:charIdx) else { return }
             self.lastHoveredMathSpan = span
             self.onHoverMathSpan?(span,self.boundingRect(for:span.range))
+        }
+    }
+
+    private func cancelDismissal() {
+        dismissTimer?.invalidate()
+        dismissTimer = nil
+    }
+
+    private func scheduleDismissal() {
+        guard dismissTimer == nil, lastReference != nil || lastHoveredMathSpan != nil else { return }
+        // Bridge small pointer movements between the source line and the preview.
+        dismissTimer = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.dismissTimer = nil
+            self.lastReference = nil
+            self.lastHoveredMathSpan = nil
+            self.onHoverMathSpan?(nil, .zero)
         }
     }
 
@@ -538,7 +577,14 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
 
     public override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        dismissHover()
+        let pt = convert(event.locationInWindow, from: nil)
+        if isOverPreviewAnchor?(pt) == true || isOverPreviewCard?(pt) == true {
+            cancelDismissal()
+            return
+        }
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        scheduleDismissal()
     }
 
     public func boundingRect(for charRange: NSRange) -> NSRect {
@@ -755,6 +801,7 @@ public final class CodeTextView: NSTextView, NSLayoutManagerDelegate {
     }
 
     public override func mouseDown(with event: NSEvent) {
+        onDismissPreview?()
         onDismissAutocomplete?()
         let pt = convert(event.locationInWindow, from: nil)
         // Clicking an inline folded badge unfolds it

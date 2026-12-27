@@ -8,6 +8,11 @@ import services
 
 
 class EquationTests(unittest.TestCase):
+    def test_hover_range_after_surrogate_pair(self):
+        line = "😀 $x$ then $x$"
+        self.assertEqual(equations.locate(line, 4), (("x", False), 2, 5))
+        self.assertEqual(equations.locate(line, 13), (("x", False), 11, 14))
+
     def test_cursor_and_selection(self):
         line = r"😀 At $\pm1$ digital number, then $x$."
         pos = len(line[:line.index("1")].encode("utf-16-le")) // 2
@@ -100,6 +105,14 @@ class FormattingTests(unittest.TestCase):
                     self.assertFalse(formatting.edits(text))
 
 class RefPreviewTests(unittest.TestCase):
+    def test_hover_identity_includes_occurrence_and_key(self):
+        import references
+        line = r"\ref{a} and \cref{a,b}"
+        self.assertEqual(references.locate(line, 2), references.locate(line, 5))
+        self.assertEqual(references.locate(line, 5), ("a", 0, 7))
+        self.assertEqual(references.locate(line, 18), ("a", 12, len(line)))
+        self.assertEqual(references.locate(line, 20), ("b", 12, len(line)))
+
     def test_key_and_scope(self):
         import references
         self.assertEqual(references.hit(r"\cref{one, two}", 12), "two")
