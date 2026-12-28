@@ -1,10 +1,17 @@
-"""Single-process, memory-only online counts. Run behind a TCP forwarder."""
+"""In-memory online counts and optional persistent feature board behind TLS."""
 import asyncio
 import heapq
 import json
 import re
 import ssl
 import time
+import sqlite3
+import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))  # systemd uses python -I
+from feature_board import Board, TooMany
 from collections import Counter
 
 TTL = 90
@@ -59,22 +66,29 @@ class Counts:
 
 
 counts = Counts()
+board = None
+route = b""
 
 
 async def respond(reader):
     headers = (await reader.readuntil(b"\r\n\r\n")).split(b"\r\n")
     if headers[0] == b"GET /v1/online HTTP/1.1":
         return counts.snapshot()
-    if headers[0] != b"POST /v1/online HTTP/1.1":
+    if board:
+        page = re.fullmatch(rb"GET " + route + rb"/(open|history)/([0-9]{1,9}) HTTP/1\.1", headers[0])
+        if page:
+            return board.listing(page[1].decode(), int(page[2]))
+    submission = board is not None and headers[0] == b"POST " + route + b" HTTP/1.1"
+    if not submission and headers[0] != b"POST /v1/online HTTP/1.1":
         raise ValueError()
     lengths = [line.split(b":", 1)[1].strip() for line in headers if line.lower().startswith(b"content-length:")]
-    if (len(lengths) != 1 or not lengths[0].isdigit() or not 1 <= int(lengths[0]) <= 160
+    if (len(lengths) != 1 or not lengths[0].isdigit() or not 1 <= int(lengths[0]) <= (4096 if submission else 160)
             or any(line.lower().startswith(b"transfer-encoding:") for line in headers)):
         raise ValueError()
     body = json.loads(await reader.readexactly(int(lengths[0])))
     if not isinstance(body, dict):
         raise ValueError()
-    return counts.snapshot(body)
+    return board.submit(body) if submission else counts.snapshot(body)
 
 
 async def handle(reader, writer):
@@ -84,7 +98,9 @@ async def handle(reader, writer):
             payload = json.dumps(await asyncio.wait_for(respond(reader), 4)).encode()
         except (ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
             status = "400 Bad Request"
-        except OverflowError:
+        except TooMany:
+            status = "429 Too Many Requests"
+        except (RecursionError, OverflowError, sqlite3.Error):
             status = "503 Service Unavailable"
         writer.write((f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\n"
                       f"Content-Length: {len(payload)}\r\nCache-Control: no-store\r\n"
@@ -97,11 +113,19 @@ async def handle(reader, writer):
 
 
 async def main():
+    global board, route
+    if len(sys.argv) > 1:
+        mode = sys.argv[1]
+        if mode not in {"preview", "live"}:
+            raise ValueError("Unknown board mode")
+        route = b"/v1/requests-preview" if mode == "preview" else b"/v1/requests"
+        board = Board(Path.home() / ".local/share/lumentex-board" / (mode + ".sqlite3"))
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain("tls.crt", "tls.key")
     server = await asyncio.start_server(handle, "127.0.0.1", 43751, ssl=tls,
                                         ssl_handshake_timeout=4, limit=4096)
+    watcher = asyncio.create_task(board.watch()) if board else None
     async with server:
         while True:
             await asyncio.sleep(5)

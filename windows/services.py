@@ -16,7 +16,7 @@ import urllib.request
 import uuid
 import zipfile
 
-VERSION = "2.3.6"
+VERSION = "3.0.0"
 BASE = Path(__file__).resolve().parent
 REPO = "https://github.com/Klawens/LumenTex"
 HOST = "hk.wwszxc.tax"
@@ -211,7 +211,7 @@ def compile_project(root, main, engine, overrides, stop, log):
     return stage, pdf
 
 
-def pulse(session):
+def _pinned_json(path, body=None, limit=8192):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE  # Exact DER pin checked BEFORE sending any HTTP request.
@@ -221,30 +221,56 @@ def pulse(session):
         conn.connect()
         if hashlib.sha256(conn.sock.getpeercert(True)).hexdigest() != PIN:
             raise ValueError("Certificate mismatch")
-        conn.request(
-            "POST",
-            "/v1/online",
-            json.dumps(dict(session=session, version=VERSION)),
-            {"Content-Type": "application/json"},
-        )
+        conn.request("POST" if body is not None else "GET", path,
+                     json.dumps(body) if body is not None else None,
+                     {"Content-Type": "application/json"})
         response = conn.getresponse()
         if response.status != 200:
+            raise ValueError(str(response.status))
+        data = response.read(limit + 1)
+        if len(data) > limit:
             raise ValueError()
-        stats = json.loads(response.read(8192))
-        groups = stats["versions"]
-        if (
-            len(groups) > 128
-            or any(
-                not re.fullmatch(r"\d{1,4}(?:\.\d{1,4}){2}", k) or not isinstance(n, int) or n < 1
-                for k, n in groups.items()
-            )
-            or sum(groups.values()) != stats["total"]
-            or not 0 <= stats["total"] <= 50000
-        ):
-            raise ValueError()
-        return groups
+        return json.loads(data)
     finally:
         conn.close()
+
+
+BOARD = "/v1/requests"
+
+
+def feature_page(history, before=0):
+    kind = "history" if history else "open"
+    page = _pinned_json(f"{BOARD}/{kind}/{int(before)}", limit=160000)
+    if not isinstance(page.get("more"), bool) or not isinstance(page.get("items"), list):
+        raise ValueError()
+    for item in page["items"]:
+        if (not isinstance(item["id"], int) or not isinstance(item["message"], str)
+                or not (item["version"] is None or isinstance(item["version"], str))):
+            raise ValueError()
+    return page
+
+
+def submit_feature(message, nonce):
+    data = _pinned_json(BOARD, {"message": message, "nonce": nonce})
+    if not isinstance(data["id"], int) or data["id"] < 1:
+        raise ValueError()
+    return data["id"]
+
+
+def pulse(session):
+    stats = _pinned_json("/v1/online", dict(session=session, version=VERSION))
+    groups = stats["versions"]
+    if (
+        len(groups) > 128
+        or any(
+            not re.fullmatch(r"\d{1,4}(?:\.\d{1,4}){2}", k) or not isinstance(n, int) or n < 1
+            for k, n in groups.items()
+        )
+        or sum(groups.values()) != stats["total"]
+        or not 0 <= stats["total"] <= 50000
+    ):
+        raise ValueError()
+    return groups
 
 
 def latest():

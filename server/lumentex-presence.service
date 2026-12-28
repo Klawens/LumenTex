@@ -1,9 +1,9 @@
 [Unit]
-Description=LumenTex anonymous online counts
+Description=LumenTex online counts and feature board
 
 [Service]
 WorkingDirectory=%h/.local/share/lumentex-presence
-ExecStart=/usr/bin/python3 -I -B presence.py
+ExecStart=/usr/bin/python3 -I -B presence.py live
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
@@ -11,6 +11,7 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=tmpfs
 BindReadOnlyPaths=%h/.local/share/lumentex-presence
+BindPaths=%h/.local/share/lumentex-board
 RestrictAddressFamilies=AF_INET AF_UNIX
 RestrictSUIDSGID=yes
 LockPersonality=yes

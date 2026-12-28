@@ -2,6 +2,14 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Version 3.0.0
+
+### Feature requests
+
+Click the lightbulb next to the online count. Pending requests show a gray dot. Completed requests show a green dot and the release version. Refresh to check for changes.
+
+Enter one suggestion of up to 300 characters and press Return or click Submit. Check your message in the confirmation dialog. Cancel keeps the draft. Confirming sends the text and a random retry identifier to the public board. Anyone can read the message and you cannot edit or retract it. Leave out paper content and personal information. You may submit another suggestion separately. If a response is lost, retry the same draft before quitting the app. The online-count preference is independent.
+
 ## Version 2.3.6
 
 Click an internal PDF citation to follow it. The viewer uses the destination and nearby text to highlight the entry. Click the blue arrow beside it or use the return arrow in the PDF toolbar to go back. Each tab remembers up to 64 jumps, including zoom. Scrolling and paging leave the stack intact. Highlights only appear in the viewer. Scans, unusual layouts and references spanning pages may have incomplete highlighting.

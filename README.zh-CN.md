@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>为科研写作、审阅和投稿准备设计的 LaTeX 编辑器</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.6/LumenTex-2.3.6-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.6/LumenTex-2.3.6-Windows-x64.zip"><strong>Windows x64 试用版 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.6">2.3.6 更新说明</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-Windows-x64.zip"><strong>Windows x64 试用版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.0">3.0.0 更新说明</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp; · &nbsp;
   <a href="README.md">English</a>
 </p>
@@ -19,19 +19,19 @@
 
 读 PDF 时发现一句话需要改？按住 **⌘ 点击那句话**，光标就会跳到对应源码。改完按 **⌘J**，再看它落在版面的什么位置。你还可以在右侧打开原图，悬停预览公式，或从引用跳到文献定义。
 
-**2.3.6 更新**　点击 PDF 引用，高亮查看对应文献。点击旁边的蓝色返回箭头，回到之前的阅读位置和缩放比例。
+## 3.0.0 新增 · 提交功能申请，跟踪上线进度
 
-**2.3.5 更新**　修复了 Mac 和 Windows 上引用预览一闪就消失的问题。鼠标在引用上轻移或移入预览框时，图片、表格和公式会保持显示。按 Esc 或滚动即可关闭。
+点击**底栏在线人数旁的灯泡**，就能看到大家的功能申请。灰点表示未完成。功能上线后，打开「历史提交」，绿点旁会显示它在哪个版本发布。
 
-**2.3.4 更新**　悬停在 `\ref` 上直接查看引用的图片、表格或公式。点击行号选中整行，用顶部「格式化」将选区或当前文件的正文按句号分行。[查看用法](docs/guide.md#version-234)
+每次提交一条建议，最多 300 个字符。按回车先预览，确认后才发送。**所有人都能看到留言，提交后无法编辑或撤回。** 请勿填写个人信息或论文内容。[查看使用说明](docs/guide.md#feature-requests)
 
-**2.3.3 更新**　可在编辑器内调整 Codex 推理强度，连续提问复用同一个连接。修复接受修改后整篇源码变黄的问题。Mac 版支持授权后的一键交接和免授权手动交接。[交接说明与平台差异](docs/guide.md#version-233)
+## 写到哪，看到哪
 
-**2.3.2 更新**　修复行内公式和多行宏预览。Codex 对话被占用时，保留输入内容，支持原对话重试或新建分支发送。未发送的请求不会留下重复气泡。
+- **双向滚动**　点击分栏间的链条，让源码和 PDF 按阅读进度相互跟随。点击 PDF 引用查看高亮文献，再点蓝色箭头，回到原位置和缩放比例。
+- **悬停预览**　鼠标停在 `\ref{fig:results}` 等引用上，直接查看对应的图片、表格或公式。
+- **按句改稿**　用「格式化」将选区或当前文件按句号分行，再点击行号选中整行。
 
-**2.3.1 修复**　修复 Mac 正式包在网络正常时仍无法显示在线人数的问题。断线后自动重连，也可以点击底部人数立即重试。
-
-**2.3.0 更新**　点击左下角地球切换中、英、日、韩、德五种界面语言。点击分栏间的链条，让源码和 PDF 按阅读进度双向滚动。底栏显示各版本的活跃会话，点击可查看或关闭统计。应用启动及每小时检查更新，也可手动检查。关窗时询问是否保存，默认保留应用。
+点击左下角地球可切换中、英、日、韩、德五种语言。应用启动时和使用期间每小时检查更新，也可手动检查。
 
 **平台说明**　下文截图和快捷键来自 macOS。Windows 为独立的 Qt 移植版，尚未在 Windows 运行验证。请完整解压后运行 LumenTex.exe，用项目副本试用。字体、快捷键、审阅粒度、PDF 检查和安装更新方式存在差异。[平台差异与隐私](docs/guide.md#version-230)
 

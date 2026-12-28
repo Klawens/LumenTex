@@ -7,6 +7,23 @@ import equations
 import services
 
 
+class RequestTests(unittest.TestCase):
+    def test_only_message_and_nonce_sent(self):
+        from unittest.mock import patch
+        with patch.object(services, "_pinned_json", return_value={"id": 19}) as call:
+            self.assertEqual(services.submit_feature("请求", "a"*32), 19)
+            call.assert_called_once_with("/v1/requests", {"message": "请求", "nonce": "a"*32})
+
+    def test_paging_and_history(self):
+        from unittest.mock import patch
+        result = {"items": [{"id": 8, "version": "v2.4.1", "message": "<example>"}], "more": False}
+        with patch.object(services, "_pinned_json", return_value=result) as call:
+            self.assertEqual(services.feature_page(True, 12), result)
+            self.assertEqual(call.call_args.args[0], "/v1/requests/history/12")
+            services.feature_page(False)
+            self.assertEqual(call.call_args.args[0], "/v1/requests/open/0")
+
+
 class PDFLinkTests(unittest.TestCase):
     def test_reference_fragments_stay_in_one_column(self):
         from pdflinks import _entry

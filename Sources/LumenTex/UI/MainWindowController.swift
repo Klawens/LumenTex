@@ -75,6 +75,7 @@ public final class MainWindowController: NSWindowController,
     // Status bar
     private let languageButton = NSButton()
     let presence = PresenceButton()
+    private let requestButton = RequestBoardButton()
     let scrollLink = ScrollLink(frame: .zero)
     var onLanguageChange: ((InterfaceLanguage) -> Void)?
     var busyForUpdate: Bool { isCompiling || codex?.transferring == true || codex?.busy == true || manuscript?.busy == true }
@@ -295,7 +296,7 @@ public final class MainWindowController: NSWindowController,
             row.spacing = 10
             row.detachesHiddenViews = true
         }
-        for control in [left, right, presence] as [NSView] {
+        for control in [left, right, presence, requestButton] as [NSView] {
             control.translatesAutoresizingMaskIntoConstraints = false
             statusBar.addSubview(control)
             control.centerYAnchor.constraint(equalTo: statusBar.centerYAnchor).isActive = true
@@ -309,7 +310,10 @@ public final class MainWindowController: NSWindowController,
             right.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor, constant: -10),
             presence.centerXAnchor.constraint(equalTo: statusBar.centerXAnchor),
             left.trailingAnchor.constraint(lessThanOrEqualTo: presence.leadingAnchor, constant: -10),
-            right.leadingAnchor.constraint(greaterThanOrEqualTo: presence.trailingAnchor, constant: 10)
+            requestButton.leadingAnchor.constraint(equalTo: presence.trailingAnchor, constant: 7),
+            requestButton.widthAnchor.constraint(equalToConstant: 23),
+            requestButton.heightAnchor.constraint(equalToConstant: 23),
+            right.leadingAnchor.constraint(greaterThanOrEqualTo: requestButton.trailingAnchor, constant: 10)
         ])
     }
 
@@ -344,6 +348,7 @@ public final class MainWindowController: NSWindowController,
             vc.view.refreshLabels(from: old)
         }
         statusBar.refreshLabels(from: old)
+        requestButton.refreshLanguage()
         if projectRootURL == nil { statusProjectLabel.stringValue = L("No project open") }
         updateCursorStatus()
         updateWordCountDisplayOnly()

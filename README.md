@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>A LaTeX editor for writing, reviewing and preparing research papers.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.6/LumenTex-2.3.6-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v2.3.6/LumenTex-2.3.6-Windows-x64.zip"><strong>Windows x64 preview ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v2.3.6">What's new in 2.3.6</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-Windows-x64.zip"><strong>Windows x64 preview ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.0">What's new in 3.0.0</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -19,19 +19,19 @@
 
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
 
-**New in 2.3.6** · Click a PDF citation to highlight the reference. Use the blue return arrow beside it to restore your reading position and zoom.
+## New in 3.0.0 · Suggest a feature and follow it to release
 
-**New in 2.3.5** · Figure, table and equation previews stay open as you move across a reference or into the preview on macOS and Windows. Press Esc or scroll to dismiss.
+Click the **lightbulb beside the online count** to see what other writers have requested. Gray dots mark pending requests. When a release ships a requested feature, look under **Completed requests** for a green dot and the version that includes it.
 
-**New in 2.3.4** · Hover over `\ref` to see a figure, table or equation. Click a line number to select the entire source line. Use **Format** for one sentence per line in a selection or the current file. [How it works](docs/guide.md#version-234)
+Type one suggestion of up to 300 characters and press Return to review it. **Confirming makes your message public.** You cannot edit or withdraw it. Leave out personal details and manuscript text. [How the board works](docs/guide.md#feature-requests)
 
-**New in 2.3.3** · Set reasoning effort inside the editor and keep a Codex connection across turns. Accepting a revision now preserves syntax colors outside the edited passages. macOS also offers optional desktop handoff. [Handoff and platform notes](docs/guide.md#version-233)
+## Stay with your paragraph
 
-**New in 2.3.2** · Preview inline math and multiline macros without importing unrelated definitions. If Codex is busy, keep the draft and retry in the original conversation or send in a separate branch. Failed connections no longer leave duplicate messages.
+- **Read both ways.** Click the chain between the panes to link scrolling by relative position. Follow a PDF citation, then use the blue arrow to return at the same zoom.
+- **Preview in place.** Hover over a reference such as `\ref{fig:results}` to inspect a figure, table or equation without leaving the source.
+- **Edit one sentence at a time.** Use **Format** on a selection or the current file, then click a line number to select the whole line.
 
-**2.3.1 fix** · Restores online counts in packaged macOS builds. Both platforms now retry automatically after a failed heartbeat. Click the status to retry manually.
-
-**New in 2.3.0** · Choose English, Simplified Chinese, Japanese, Korean or German from the globe. Couple editor and PDF scrolling, see active sessions by version or turn off sharing from the status bar. Check for updates at launch, hourly or manually. Closing the window prompts for unsaved edits and keeps the app available.
+Choose English, Simplified Chinese, Japanese, Korean or German from the globe. Check for updates on launch, hourly or manually.
 
 **Platform note** · Screenshots and shortcuts below are from macOS. Windows is an initial Qt port, untested on Windows. Extract the complete ZIP and open LumenTex.exe. Try a project copy first. [Platform differences and privacy](docs/guide.md#version-230)
 

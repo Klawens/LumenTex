@@ -440,6 +440,24 @@ Local history|本地历史|ローカル履歴|로컬 기록|Lokaler Verlauf
 Reading the saved project…|正在读取已保存的项目…|読込中…|프로젝트 읽는 중…|Lese Projekt …
 Refresh to retry.|刷新重试。|更新して再試行。|새로 고침 후 재시도.|Aktualisieren.
 Project updated. Refresh to see the latest saved files.|项目有更改，刷新以查看。|更新して最新の内容を表示。|새로 고침하여 변경 사항 확인.|Projekt geändert. Bitte aktualisieren.
+Submit a feature request|提交功能申请|機能をリクエスト|기능 요청 제출|Funktion vorschlagen
+Feature requests|功能申请|機能リクエスト|기능 요청|Funktionswünsche
+Pending|未完成|未対応|미완료|Offen
+Completed requests|历史提交|対応済み|완료 내역|Umgesetzt
+What would you like LumenTex to do?|你希望 LumenTex 增加什么功能？|どんな機能が必要ですか？|어떤 기능을 원하시나요?|Welche Funktion wünschen Sie sich?
+One request per message. Do not include personal information.|每次提交一条，请勿填写个人信息或论文内容。|一度に一件ずつ、個人情報は含めないでください。|한 번에 하나씩 요청하세요. 개인정보는 입력하지 마세요.|Ein Wunsch pro Nachricht. Bitte keine persönlichen Daten eingeben.
+Submit publicly?|确认公开提交？|公開しますか？|공개하시겠습니까?|Öffentlich einreichen?
+Everyone can read this message. You cannot edit or withdraw it.|所有用户都能看到这条留言，提交后不可编辑或撤回。|全員に公開されます。送信後は編集も取り消しもできません。|모든 사용자에게 공개됩니다. 제출 후 수정하거나 취소할 수 없습니다.|Alle können diese Nachricht lesen. Ändern oder Zurückziehen ist danach nicht möglich.
+Submit|提交|送信|제출|Absenden
+No pending requests|暂无未完成的申请|未対応のリクエストはありません|미완료 요청이 없습니다|Keine offenen Wünsche
+No completed requests yet|暂无历史提交|対応済みのリクエストはありません|완료된 요청이 없습니다|Noch keine umgesetzten Wünsche
+Older requests|更早的申请|以前のリクエスト|이전 요청|Ältere Einträge
+Newer requests|较新的申请|新しいリクエスト|최근 요청|Neuere Einträge
+Submitted · #%@|已提交 · #%@|送信済み · #%@|제출 완료 · #%@|Gesendet · #%@
+Could not load requests. Refresh to retry.|加载失败，请刷新重试。|読み込めません。更新してください。|불러오지 못했습니다. 새로 고침하세요.|Laden fehlgeschlagen. Bitte aktualisieren.
+Submission unconfirmed. Retry with the same message.|未收到提交确认，可用原留言重试。|送信を確認できません。同じ内容で再試行してください。|제출이 확인되지 않았습니다. 같은 메시지로 다시 시도하세요.|Keine Bestätigung. Dieselbe Nachricht erneut senden.
+Too many requests. Try later.|提交过于频繁，请稍后再试。|しばらくしてから再試行してください。|잠시 후 다시 시도하세요.|Zu viele Anfragen. Bitte später versuchen.
+Enter one line of up to 300 characters.|请输入单行留言，最多 300 个字符。|300文字以内の1行を入力してください。|300자 이내로 한 줄만 입력하세요.|Eine Zeile mit maximal 300 Zeichen eingeben.
 Refresh|刷新|更新|새로 고침|Aktualisieren
 Changes since review|上次审阅后的修改|レビュー後の変更|검토 이후 변경|Änderungen seit Prüfung
 Numbers only|仅数字|数値のみ|숫자만|Nur Zahlen

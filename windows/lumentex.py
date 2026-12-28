@@ -45,6 +45,7 @@ from PySide6.QtGui import (
     QIcon,
     QSyntaxHighlighter,
     QTextCursor,
+    QTextCharFormat,
     QKeySequence,
     QImage,
     QPixmap,
@@ -551,6 +552,141 @@ class PDF(QScrollArea):
                 self.verticalScrollBar().setValue(self.marked_page.y() + self.mark[0].top() - 50)
 
 
+class RequestBoard(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.resize(560, 510)
+        self.busy = self.more = self.history = False
+        self.stack = [0]
+        self.last = 0
+        self.pending = None
+        self.tabs = combo(["", ""])
+        self.tabs.activated.connect(lambda i: self.load(bool(i)))
+        self.refresh = button("↻", lambda: self.load(self.history))
+        self.listing = readonly()
+        self.older = button("", lambda: self.load(self.history, self.stack + [self.last]))
+        self.newer = button("", lambda: self.load(self.history, self.stack[:-1]))
+        self.notice = QLabel()
+        self.notice.setWordWrap(True)
+        self.entry = QLineEdit()
+        self.entry.returnPressed.connect(self.confirm_submission)
+        self.send = button("", self.confirm_submission)
+        self.help = QLabel()
+        self.help.setWordWrap(True)
+        self.count = QLabel()
+        self.entry.textChanged.connect(self.state)
+        layout = QVBoxLayout(self)
+        layout.addWidget(row(self.tabs, None, self.refresh))
+        layout.addWidget(self.listing)
+        layout.addWidget(row(self.newer, None, self.older))
+        layout.addWidget(self.notice)
+        layout.addWidget(row(self.entry, self.send))
+        layout.addWidget(row(self.help, None, self.count))
+        for b in self.findChildren(QPushButton):
+            b.setAutoDefault(False)
+        self.translate()
+        self.state()
+
+    def translate(self):
+        self.setWindowTitle(tr("Feature requests"))
+        self.tabs.setItemText(0, tr("Pending"))
+        self.tabs.setItemText(1, tr("Completed requests"))
+        self.refresh.setToolTip(tr("Refresh"))
+        self.newer.setText(tr("Newer requests"))
+        self.older.setText(tr("Older requests"))
+        self.entry.setPlaceholderText(tr("What would you like LumenTex to do?"))
+        self.send.setText(tr("Submit"))
+        self.help.setText(tr("One request per message. Do not include personal information."))
+
+    def message(self):
+        import unicodedata
+        return unicodedata.normalize("NFC", self.entry.text().strip())
+
+    def state(self, *_):
+        n = len(self.message())
+        self.count.setText(f"{n}/300")
+        self.count.setStyleSheet("color:#ed5162" if n > 300 else "")
+        self.send.setEnabled(not self.busy and 0 < n <= 300)
+        self.older.setVisible(self.more)
+        self.newer.setVisible(len(self.stack) > 1)
+        for control in (self.entry, self.tabs, self.older, self.newer, self.refresh):
+            control.setEnabled(not self.busy)
+
+    def load(self, history, stack=None, receipt=""):
+        if self.busy:
+            return
+        stack = stack or [0]
+        self.busy = True
+        self.notice.setText(receipt or "…")
+        self.state()
+
+        def finish(page):
+            self.busy = False
+            if page is None:
+                self.notice.setText((receipt + "  " + tr("Could not load requests. Refresh to retry.")).strip())
+                self.tabs.setCurrentIndex(int(self.history))
+                self.state()
+                return
+            self.history = history
+            self.stack = stack
+            self.tabs.setCurrentIndex(int(history))
+            self.more = page["more"]
+            self.notice.setText(receipt)
+            self.listing.clear()
+            cursor = self.listing.textCursor()
+            if not page["items"]:
+                cursor.insertText(tr("No completed requests yet" if history else "No pending requests"))
+            for item in page["items"]:
+                self.last = item["id"]
+                style = QTextCharFormat()
+                style.setForeground(QColor("#35be74" if item["version"] else "#93949b"))
+                version = "    " + item["version"] if item["version"] else ""
+                cursor.insertText(f"●  #{self.last}{version}\n", style)
+                cursor.insertText(item["message"] + "\n\n", QTextCharFormat())
+            self.listing.verticalScrollBar().setValue(0)
+            self.state()
+
+        worker.run(lambda: svc.feature_page(history, stack[-1]), finish, lambda _: finish(None))
+
+    def confirm_submission(self):
+        if self.busy or not self.send.isEnabled():
+            return
+        text = self.message()
+        alert = QMessageBox(self)
+        alert.setWindowTitle(tr("Feature requests"))
+        alert.setTextFormat(Qt.PlainText)
+        alert.setText(tr("Submit publicly?"))
+        alert.setInformativeText(tr("Everyone can read this message. You cannot edit or withdraw it.") + "\n\n" + text)
+        submit = alert.addButton(tr("Submit"), QMessageBox.AcceptRole)
+        cancel = alert.addButton(tr("Cancel"), QMessageBox.RejectRole)
+        alert.setDefaultButton(cancel)
+        alert.exec()
+        if alert.clickedButton() != submit:
+            return
+        if not self.pending or self.pending[0] != text:
+            self.pending = (text, uuid.uuid4().hex)
+        payload = self.pending
+        self.busy = True
+        self.state()
+        self.notice.setText("…")
+
+        def done(number):
+            self.pending = None
+            self.entry.clear()
+            self.busy = False
+            self.load(False, receipt=tr("Submitted · #%@", number))
+
+        def failed(status):
+            self.busy = False
+            self.notice.setText(tr({"429": "Too many requests. Try later.",
+                                    "400": "Enter one line of up to 300 characters."}.get(
+                                        status, "Submission unconfirmed. Retry with the same message.")))
+            self.state()
+
+        worker.run(lambda: svc.submit_feature(*payload), done, failed)
+
+
+
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -708,6 +844,10 @@ class Window(QMainWindow):
         self.cursor = QLabel()
         self.globe = button("🌐", self.languages)
         self.online = button("", self.versions)
+        self.board = None
+        self.feature_btn = button("💡", self.show_board)
+        self.feature_btn.setFixedWidth(28)
+        self.feature_btn.setStyleSheet("border:0;padding:0")
         self.footer = QWidget()
         from PySide6.QtWidgets import QGridLayout
 
@@ -716,7 +856,7 @@ class Window(QMainWindow):
         f.addWidget(row(self.globe, self.status, None), 0, 0)
         f.addWidget(self.online, 0, 1, Qt.AlignCenter)
         self.cursor.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        f.addWidget(self.cursor, 0, 2)
+        f.addWidget(row(self.feature_btn, None, self.cursor), 0, 2)
         for l in (self.status, self.cursor):
             l.setMinimumWidth(0)
             l.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -897,6 +1037,10 @@ class Window(QMainWindow):
         self.traymenu.addAction(tr("Open"), self.restore)
         self.traymenu.addAction(tr("Quit LumenTex"), self.quit)
         self.tray.setContextMenu(self.traymenu)
+        self.feature_btn.setToolTip(tr("Submit a feature request"))
+        self.feature_btn.setAccessibleName(tr("Submit a feature request"))
+        if self.board:
+            self.board.translate()
         self.refresh_count()
         self.link_style()
         self.update_back()
@@ -1713,6 +1857,14 @@ class Window(QMainWindow):
             "border:0;color:" + ("#39b674" if self.stats is not None else "#929399")
         )
         self.online.setToolTip(tr("Online by version"))
+
+    def show_board(self):
+        if self.board is None:
+            self.board = RequestBoard(self)
+        self.board.show()
+        self.board.raise_()
+        self.board.activateWindow()
+        self.board.load(self.board.history)
 
     def versions(self):
         m = QMenu(self)
