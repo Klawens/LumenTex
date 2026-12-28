@@ -2,6 +2,10 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## Version 2.3.6
+
+Click an internal PDF citation to follow it. The viewer uses the destination and nearby text to highlight the entry. Click the blue arrow beside it or use the return arrow in the PDF toolbar to go back. Each tab remembers up to 64 jumps, including zoom. Scrolling and paging leave the stack intact. Highlights only appear in the viewer. Scans, unusual layouts and references spanning pages may have incomplete highlighting.
+
 ## Version 2.3.5
 
 On macOS and Windows, keep the pointer over a reference or move it directly into the preview to read it. A short delay lets you cross the gap without closing the preview. Move away, press Esc or scroll to dismiss it. If you switch references before rendering finishes, the earlier result is discarded.

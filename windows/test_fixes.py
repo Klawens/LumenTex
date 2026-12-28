@@ -7,6 +7,20 @@ import equations
 import services
 
 
+class PDFLinkTests(unittest.TestCase):
+    def test_reference_fragments_stay_in_one_column(self):
+        from pdflinks import _entry
+        parts = [
+            ((72, 590, 81, 600), "[2]"), ((88, 590, 300, 600), "Title"),
+            ((88, 578, 300, 587), "Journal"), ((72, 566, 300, 575), "[3] Next"),
+            ((311, 590, 538, 600), "Author"), ((326, 578, 538, 587), "Year"),
+            ((311, 566, 538, 575), "Other author"),
+        ]
+        self.assertEqual(_entry(parts, 72, 607), [(72, 590, 300, 600), parts[2][0]])
+        self.assertEqual(_entry(parts, 311, 607), [parts[4][0], parts[5][0]])
+        self.assertFalse(_entry(parts, 72, 770))
+
+
 class EquationTests(unittest.TestCase):
     def test_hover_range_after_surrogate_pair(self):
         line = "😀 $x$ then $x$"

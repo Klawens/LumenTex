@@ -16,6 +16,7 @@ import services as svc
 import equations
 import formatting
 import references
+import pdflinks
 
 BASE = svc.BASE
 if (BASE / "PySide6").is_dir():
@@ -339,11 +340,21 @@ class Editor(QPlainTextEdit):
 
 
 class PageLabel(QLabel):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.pdf.marked_page is self:
+            painter = QPainter(self)
+            for rect in self.pdf.mark:
+                painter.fillRect(rect.adjusted(-2, -1, 2, 1), QColor(255, 199, 20, 92))
+            painter.end()
+
     def mousePressEvent(self, e):
         if e.modifiers() & Qt.ControlModifier:
             self.pdf.owner.sync(
                 (self.index + 1, e.position().x() / self.pdf.scale, e.position().y() / self.pdf.scale)
             )
+        elif e.button() == Qt.LeftButton:
+            self.pdf.follow_link(self, e.position().toPoint())
 
 
 class PDF(QScrollArea):
@@ -358,8 +369,97 @@ class PDF(QScrollArea):
         self.verticalScrollBar().valueChanged.connect(self.render)
         self.verticalScrollBar().valueChanged.connect(lambda _: owner.follow(self))
         self.path = None
+        self.history = []
+        self.marked_page = None
+        self.mark = []
+        self.inline_back = button("↩", self.go_back)
+        self.inline_back.setParent(self.viewport())
+        self.inline_back.setFixedSize(28, 24)
+        self.inline_back.setStyleSheet("background:#087cf0;color:white;border-radius:12px;padding:0;font-size:17px")
+        self.inline_back.hide()
+        self.verticalScrollBar().valueChanged.connect(self.place_back)
+        self.horizontalScrollBar().valueChanged.connect(self.place_back)
+
+    def clear_mark(self):
+        old = self.marked_page
+        self.marked_page = None
+        self.mark = []
+        self.inline_back.hide()
+        if old is not None:
+            old.update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "marked_page"):
+            self.place_back()
+
+    def place_back(self, *_):
+        if self.marked_page is None:
+            return
+        page = self.marked_page
+        line = self.mark[0]
+        offset = page.mapTo(self.viewport(), QPoint(0, 0))
+        y = offset.y() + line.center().y()
+        side = max(r.right() for r in self.mark) + 6
+        x = line.left() - 34
+        if line.left() > page.width() / 2:
+            if offset.x() + side + 28 <= self.viewport().width():
+                x = side
+            else:
+                x = line.left()
+                y -= 22
+        self.inline_back.move(max(2, min(self.viewport().width() - 30, offset.x() + x)), max(2, y - 12))
+        self.inline_back.setVisible(0 <= y < self.viewport().height())
+        self.inline_back.raise_()
+
+    def follow_link(self, label, pos):
+        dest = pdflinks.destination(self.document, label.index, label.width(), label.height(), pos.x(), pos.y())
+        if dest is None:
+            return
+        n = dest[0]
+        (x, y), lines = pdflinks.target(self.document, *dest)
+        h, v = self.horizontalScrollBar(), self.verticalScrollBar()
+        self.history.append((self.scale, h.value(), v.value()))
+        del self.history[:-64]
+        self.clear_mark()
+        self.marked_page = self.pages[n]
+        self.mark = [QRect(*(round(c*self.scale) for c in row)) for row in lines]
+        if not self.mark:
+            self.mark = [QRect(round(x*self.scale), round(y*self.scale), 1, 1)]
+        self.marked_page.update()
+        self.owner.guard = True
+        try:
+            v.setValue(self.marked_page.y() + self.mark[0].top() - 50)
+            x = self.marked_page.x() + self.mark[0].left()
+            right = self.marked_page.x() + max(r.right() for r in self.mark) + 38
+            if self.mark[0].left() > self.marked_page.width() / 2 and right - x < self.viewport().width():
+                h.setValue(max(min(x - 5, h.value()), right - self.viewport().width()))
+            elif x < h.value() + 40 or x > h.value() + self.viewport().width() - 100:
+                h.setValue(x - 45)
+        finally:
+            self.owner.guard = False
+        self.place_back()
+        self.owner.update_back()
+
+    def go_back(self):
+        if not self.history:
+            return
+        scale, x, y = self.history.pop()
+        self.clear_mark()
+        self.owner.guard = True
+        try:
+            if self.scale != scale:
+                self.rescale(scale)
+            self.horizontalScrollBar().setValue(x)
+            self.verticalScrollBar().setValue(y)
+        finally:
+            self.owner.guard = False
+        self.owner.update_back()
 
     def load(self, path):
+        self.clear_mark()
+        if self.path != path:
+            self.history.clear()
         old = self.verticalScrollBar().value() if self.path == path else 0
         self.path = path
         self.pages = []
@@ -387,6 +487,7 @@ class PDF(QScrollArea):
         self.setWidget(w)
         self.verticalScrollBar().setValue(old)
         QTimer.singleShot(0, self.render)
+        self.owner.update_back()
 
     def render(self, *_):
         if not self.pages:
@@ -416,10 +517,25 @@ class PDF(QScrollArea):
             label = self.pages[min(max(n, 0), len(self.pages) - 1)]
             self.verticalScrollBar().setValue(label.y() + int(y * self.scale))
 
+    def rescale(self, scale):
+        ratio = scale / self.scale
+        self.scale = scale
+        self.mark = [QRect(*(round(c * ratio) for c in r.getRect())) for r in self.mark]
+        for i in self.visible:
+            self.pages[i].clear()
+        self.visible.clear()
+        for i, label in enumerate(self.pages):
+            pw, ph = self.document.get_page_size(i)
+            label.setFixedSize(int(pw * scale), int(ph * scale))
+        self.widget().adjustSize()
+        self.widget().layout().activate()
+        self.render()
+        self.place_back()
+
     def zoom(self, factor):
         if self.document:
             n = min(self.visible or {0})
-            self.scale = min(
+            scale = min(
                 3,
                 max(
                     0.3,
@@ -428,8 +544,11 @@ class PDF(QScrollArea):
                     else (self.width() - 30) / self.document.get_page_size(0)[0],
                 ),
             )
-            self.load(self.path)
-            self.go(n)
+            self.rescale(scale)
+            if self.marked_page is None:
+                self.go(n)
+            else:
+                self.verticalScrollBar().setValue(self.marked_page.y() + self.mark[0].top() - 50)
 
 
 class Window(QMainWindow):
@@ -520,10 +639,14 @@ class Window(QMainWindow):
         v.setContentsMargins(0, 0, 0, 0)
         self.link = button("⇅", self.toggle_link)
         self.link.setFixedWidth(32)
+        self.back_btn = button("↩", lambda: self.viewer.currentWidget().go_back())
+        self.back_btn.setFixedWidth(32)
+        self.viewer.currentChanged.connect(self.update_back)
         v.addWidget(
             row(
                 self.link,
                 None,
+                self.back_btn,
                 button("‹", lambda: self.page(-1)),
                 button("›", lambda: self.page(1)),
                 button("−", lambda: self.zoom(0.85)),
@@ -776,6 +899,7 @@ class Window(QMainWindow):
         self.tray.setContextMenu(self.traymenu)
         self.refresh_count()
         self.link_style()
+        self.update_back()
         self.cursor_info()
         self.layout_side()
 
@@ -1437,6 +1561,16 @@ class Window(QMainWindow):
             self.guard = False
             self.link.setStyleSheet("background:#1676ed;color:white")
             self.blue.start(430)
+
+    def update_back(self, *_):
+        pdf = self.viewer.currentWidget()
+        tip = tr("Return to previous reading position")
+        self.back_btn.setToolTip(tip)
+        self.back_btn.setAccessibleName(tip)
+        self.back_btn.setEnabled(bool(pdf and pdf.history))
+        if pdf:
+            pdf.inline_back.setToolTip(tip)
+            pdf.inline_back.setAccessibleName(tip)
 
     def page(self, delta):
         pdf = self.viewer.currentWidget()

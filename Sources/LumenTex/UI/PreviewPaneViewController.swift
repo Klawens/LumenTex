@@ -10,6 +10,7 @@ public final class PreviewTab {
         case imageFile
     }
 
+    fileprivate var linkHistory: [SyncTeXPDFView.ReadingPosition] = []
     public let id = UUID()
     public var title: String
     public var url: URL?
@@ -53,6 +54,7 @@ public final class PreviewPaneViewController: NSViewController {
     private let controlsBar = NSView()
     private let pageLabel = NSTextField(labelWithString: L("No PDF"))
     private let zoomLabel = NSTextField(labelWithString: "100%")
+    private let returnBtn = NSButton()
     private let prevPageBtn = NSButton()
     private let nextPageBtn = NSButton()
     private let zoomOutBtn = NSButton()
@@ -64,6 +66,7 @@ public final class PreviewPaneViewController: NSViewController {
     // Content viewers
     private let contentContainer = NSView()
     public let pdfView = SyncTeXPDFView()
+    private lazy var linkOverlay = PDFLinkOverlay(pdf: pdfView)
     private let imageScrollView = NSScrollView()
     private let imageView = NSImageView()
     private let svgWebView = WKWebView()
@@ -92,6 +95,7 @@ public final class PreviewPaneViewController: NSViewController {
 
     func refreshLanguage(from old: InterfaceLanguage) {
         for area in [emptyStateView, controlsBar, findBar] { area.refreshLabels(from: old) }
+        updateReturnLabels()
         if let tab = tabs.first, tab.url == nil { tab.title = L("Compiled PDF") }
         rebuildTabBar()
     }
@@ -153,6 +157,13 @@ public final class PreviewPaneViewController: NSViewController {
         pdfView.displaysPageBreaks = true
         refreshPaperColor()
         pdfView.pageBreakMargins = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        pdfView.onFollowLink = { [weak self] position, destination in
+            guard let self, let tab = self.activeTab, tab.contentType != .imageFile else { return }
+            if tab.linkHistory.count == 64 { tab.linkHistory.removeFirst() }
+            tab.linkHistory.append(position)
+            self.linkOverlay.show(destination)
+            self.updateReturnButton()
+        }
         pdfView.onInverseSync = { [weak self] page, x, y in
             guard let self = self else { return }
             if self.activeTab?.contentType == .compiledPDF {
@@ -185,11 +196,13 @@ public final class PreviewPaneViewController: NSViewController {
         setupEmptyState()
 
         contentContainer.addSubview(pdfView)
+        contentContainer.addSubview(linkOverlay)
         contentContainer.addSubview(imageScrollView)
         contentContainer.addSubview(svgWebView)
         contentContainer.addSubview(emptyStateView)
 
-        for sub in [pdfView, imageScrollView, svgWebView, emptyStateView] {
+        for sub in [pdfView, linkOverlay, imageScrollView, svgWebView, emptyStateView] {
+            sub.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
                 sub.topAnchor.constraint(equalTo: contentContainer.topAnchor),
                 sub.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
@@ -240,6 +253,10 @@ public final class PreviewPaneViewController: NSViewController {
         controlsBar.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         controlsBar.translatesAutoresizingMaskIntoConstraints = false
 
+        configureIconBtn(returnBtn, symbol: "arrow.uturn.backward", tooltip: L("Return to previous reading position"), action: #selector(returnToReadingPosition))
+        linkOverlay.back.target = self
+        linkOverlay.back.action = #selector(returnToReadingPosition)
+        updateReturnLabels()
         configureIconBtn(prevPageBtn, symbol: "chevron.left", tooltip: L("Previous Page"), action: #selector(goPrevPage))
         configureIconBtn(nextPageBtn, symbol: "chevron.right", tooltip: L("Next Page"), action: #selector(goNextPage))
         configureIconBtn(zoomOutBtn, symbol: "minus.magnifyingglass", tooltip: L("Zoom Out (⌘-)"), action: #selector(zoomOut))
@@ -262,7 +279,7 @@ public final class PreviewPaneViewController: NSViewController {
         syncHintLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let row = NSStackView(views: [
-            prevPageBtn, pageLabel, nextPageBtn,
+            returnBtn, prevPageBtn, pageLabel, nextPageBtn,
             zoomOutBtn, zoomLabel, zoomInBtn, fitWidthBtn, searchToggleBtn
         ])
         row.orientation = .horizontal
@@ -365,6 +382,7 @@ public final class PreviewPaneViewController: NSViewController {
         lastCompiledPDFURL = stdURL
 
         if let compiledTab = tabs.first {
+            if !isSameFile { compiledTab.linkHistory.removeAll() }
             compiledTab.url = stdURL
             compiledTab.title = stdURL.lastPathComponent
             compiledTab.lastDiskFingerprint = FileFingerprint.capture(at: stdURL)
@@ -383,6 +401,7 @@ public final class PreviewPaneViewController: NSViewController {
     public func clearCompiledPDF(keepingFigures: Bool = false) {
         lastCompiledPDFURL = nil
         if let compiledTab = tabs.first {
+            compiledTab.linkHistory.removeAll()
             compiledTab.url = nil
             compiledTab.title = L("Compiled PDF")
         }
@@ -444,6 +463,8 @@ public final class PreviewPaneViewController: NSViewController {
     private func refreshActiveTabDisplay(preservePosition: Bool) {
         guard let tab = activeTab else { return }
 
+        linkOverlay.clear()
+        defer { updateReturnButton() }
         switch tab.contentType {
         case .compiledPDF, .pdfFile:
             imageScrollView.isHidden = true
@@ -481,6 +502,7 @@ public final class PreviewPaneViewController: NSViewController {
             prevPageBtn.isHidden = false
             nextPageBtn.isHidden = false
 
+            tab.linkHistory.removeAll { $0.index >= newDoc.pageCount }
             pdfView.document = newDoc
 
             if let idx = savedPageIdx, let scale = savedScale, let autoScales = savedAutoScales {
@@ -660,6 +682,27 @@ public final class PreviewPaneViewController: NSViewController {
     }
 
     // MARK: - PDF Navigation & Zoom Controls
+
+    private func updateReturnLabels() {
+        for button in [returnBtn, linkOverlay.back] {
+            button.toolTip = L("Return to previous reading position")
+            button.setAccessibilityLabel(button.toolTip)
+        }
+    }
+
+    private func updateReturnButton() {
+        returnBtn.isHidden = activeTab?.contentType == .imageFile
+        returnBtn.isEnabled = pdfView.document != nil && activeTab?.linkHistory.isEmpty == false
+        returnBtn.contentTintColor = returnBtn.isEnabled ? .systemBlue : .disabledControlTextColor
+    }
+
+    @objc private func returnToReadingPosition() {
+        guard let position = activeTab?.linkHistory.popLast() else { return }
+        linkOverlay.clear()
+        pdfView.restore(position)
+        updateReturnButton()
+        updatePDFStatusLabels()
+    }
 
     @objc public func goPrevPage() { pdfView.goToPreviousPage(nil) }
     @objc public func goNextPage() { pdfView.goToNextPage(nil) }

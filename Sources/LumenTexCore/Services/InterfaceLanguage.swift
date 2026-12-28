@@ -269,6 +269,7 @@ No PDF|无 PDF|PDF なし|PDF 없음|Kein PDF
 PDF Preview|PDF 预览|PDF プレビュー|PDF 미리보기|PDF-Vorschau
 Press ⌘B to typeset your manuscript, or click any PDF or figure in the sidebar.|按 ⌘B 编译，或在侧边栏选择 PDF 或图片。|⌘B で組版するか、PDF や図を選択。|⌘B로 컴파일하거나 PDF 또는 그림을 선택하세요.|Mit ⌘B kompilieren oder PDF bzw. Abbildung auswählen.
 Compiled PDF|编译结果|出力 PDF|결과 PDF|Ausgabe-PDF
+Return to previous reading position|返回上次阅读位置|前の閲覧位置に戻る|이전 읽기 위치로 돌아가기|Zur letzten Leseposition zurückkehren
 Previous Page|上一页|前のページ|이전 페이지|Vorige Seite
 Next Page|下一页|次のページ|다음 페이지|Nächste Seite
 Zoom Out (⌘-)|缩小 (⌘-)|縮小 (⌘-)|축소 (⌘-)|Verkleinern (⌘-)
