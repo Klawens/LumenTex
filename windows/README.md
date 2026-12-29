@@ -51,7 +51,7 @@ It skips auxiliary files, app storage, links and dotfiles except `.latexmkrc`.
 Check the archive before sharing it. Other files in the project, including
 unrelated attachments and previous ZIPs, may be included.
 
-## Building the portable preview
+## Building the portable Windows release
 
 Use Python 3, LLVM tools on PATH (clang, llvm-dlltool, llvm-rc and lld-link), and TeX Live with XCharter. Use an empty build directory. Place the official Python 3.13.12 amd64 embeddable ZIP there as python.zip, GPL v3 and LGPL v3 from GNU as gpl-3.0.txt and lgpl-3.0.txt, and a 256px PNG copy of docs/images/icon.png as icon.png.
 

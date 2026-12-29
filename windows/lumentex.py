@@ -96,7 +96,6 @@ from PySide6.QtCore import (
     QSettings,
     QTimer,
     Signal,
-    QLocale,
     QRect,
     QStringListModel,
 )
@@ -208,7 +207,7 @@ catalog.update(
     }
 )
 langs = {"en": "English", "zh": "简体中文", "ja": "日本語", "ko": "한국어", "de": "Deutsch"}
-language = prefs.value("language", QLocale.system().name()[:2])
+language = prefs.value("language", "en")
 if language not in langs:
     language = "en"
 family = "Charter"
@@ -2226,7 +2225,7 @@ class Window(QMainWindow):
                     if asset and asset.get("digest"):
                         worker.run(lambda: svc.download(asset), lambda _: None)
                     else:
-                        webbrowser.open(svc.REPO + "/releases/latest")
+                        webbrowser.open(svc.REPO + "/releases/tag/" + v)
             elif manual:
                 QMessageBox.information(self, "LumenTex", tr("LumenTex %@ is up to date.", svc.VERSION))
 

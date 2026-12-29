@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>为科研写作、审阅和投稿准备设计的 LaTeX 编辑器</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-macOS-arm64.zip"><strong>下载 Apple 芯片版 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-Windows-x64.zip"><strong>Windows x64 试用版 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.0">3.0.0 更新说明</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-macOS-arm64.zip"><strong>下载 Apple 芯片版 3.0.0 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.1/LumenTex-3.0.1-Windows-x64.zip"><strong>Windows x64 3.0.1 正式版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.1">3.0.1 更新说明</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp; · &nbsp;
   <a href="README.md">English</a>
 </p>
@@ -18,6 +18,12 @@
 <p align="center"><a href="docs/images/workspace-dark.png">深色界面</a> &nbsp; / &nbsp; <a href="docs/images/workspace-light.png">浅色界面</a></p>
 
 读 PDF 时发现一句话需要改？按住 **⌘ 点击那句话**，光标就会跳到对应源码。改完按 **⌘J**，再看它落在版面的什么位置。你还可以在右侧打开原图，悬停预览公式，或从引用跳到文献定义。
+
+## Windows 3.0.1 正式版
+
+- Windows 工作区支持调节文件树和大纲的比例，按 F10 可打开菜单。
+- 通过“文件 → 导出为 ZIP”打包项目。重复启动会返回已有窗口。
+- macOS 保持 3.0.0。项目由 [Klawens](https://github.com/Klawens) 与 Windows 版共同维护者 [ZhongWang](https://github.com/zhongwang-boy) 合作维护。
 
 ## 3.0.0 新增 · 提交功能申请，跟踪上线进度
 
@@ -33,11 +39,11 @@
 
 点击左下角地球可切换中、英、日、韩、德五种语言。应用启动时和使用期间每小时检查更新，也可手动检查。
 
-**平台说明**　下文截图和快捷键来自 macOS。Windows 为独立的 Qt 移植版，尚未在 Windows 运行验证。请完整解压后运行 LumenTex.exe，用项目副本试用。字体、快捷键、审阅粒度、PDF 检查和安装更新方式存在差异。[平台差异与隐私](docs/guide.md#version-230)
+**平台说明**　Windows 版请完整解压到可写目录，运行 LumenTex.exe。请妥善保管同目录的 `data/`，其中可能包含稿件历史。[Windows 使用说明](windows/README.md)
 
 ## 开始写第一篇论文
 
-1. [下载 LumenTex](https://github.com/Klawens/LumenTex/releases/latest)，另行安装 TeX 发行版。安装包适用于 Apple 芯片和 macOS 14 及以上版本，采用临时签名，未经 Apple 公证。
+1. [下载 LumenTex](https://github.com/Klawens/LumenTex/releases/tag/v3.0.0)，另行安装 TeX 发行版。安装包适用于 Apple 芯片和 macOS 14 及以上版本，采用临时签名，未经 Apple 公证。
 2. 按 **⌘O** 打开项目文件夹，确认 **MAIN** 标记对应论文主文件，选择编译引擎，按 **⌘B** 编译。可在设置里开启保存和外部修改后自动编译。
 3. 大修前选择 **Manuscript → Review → Start History**，把当前已保存的文件设为审阅基准。用 **Milestone** 给送审稿、返修稿等重要版本命名。
 

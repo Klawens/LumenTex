@@ -40,7 +40,7 @@ Choose reasoning effort in the Codex panel. Available settings depend on the loc
 
 Both paths temporarily archive and restore the same local conversation. Its sidebar position may change. The app checks the latest turn and related threads first. The draft stays unsent. If restoration cannot be confirmed, use **Retry restoration** or check Archived Chats. After a successful handoff the connection stays open when the idle panel closes. Click the green status to release it. The UI automation depends on the ChatGPT version, menus and language.
 
-**Windows preview** · Reasoning controls and writer reuse are available while the dialog is open. Close the dialog to release the writer. Desktop archive handoff is macOS-only. Windows users can retry or explicitly branch. Existing 2.3.3 Mac trial builds may require a manual download because the short version is identical. The release build is 2331.
+**Windows** · Reasoning controls and writer reuse are available while the dialog is open. Close the dialog to release the writer. Desktop archive handoff is macOS-only. Windows users can retry or explicitly branch. Existing 2.3.3 Mac trial builds may require a manual download because the short version is identical. The release build is 2331.
 
 ## Version 2.3.2
 
@@ -60,11 +60,11 @@ The packaged Mac application now uses the same pinned HTTPS connection as the de
 - GitHub Releases is checked at launch and hourly. The app menu allows a manual check. Confirm before downloading. macOS verifies the release checksum, bundle ID, version, architecture and signature before offering a restart. The ad hoc signature does not establish a developer identity. If the bundle cannot be replaced, use the release page. Save edits and finish active tasks first.
 - Closing the main window prompts for unsaved changes. Reopen from the Dock or use **Quit** or ⌘Q to exit. Settings also offers quit on close.
 
-### Windows x64 preview
+### Windows x64
 
 Extract the entire archive. Run **LumenTex.exe** with its runtime folder alongside it. Install a TeX distribution and put the engines and SyncTeX on PATH. Use a dedicated project copy and compile only trusted sources. Ctrl+O opens a folder, Ctrl+B builds, Ctrl+J navigates to PDF, and Ctrl+K opens Codex. Use the notification area icon to reopen or quit. The optional Codex integration needs a signed-in executable. A whole-paper send asks for confirmation.
 
-This is a separate Qt/PDFium port cross-built on macOS. It has **not been run on Windows**. The Windows layout uses native window controls, XCharter as a fallback and a link at the top of the PDF pane. It uses file-level snapshot restore, unified changes, simpler completion, current-file word count and basic PDF page inspection. Mac-specific spell checking, full resource inspection, per-hunk history rejection, and built-in SyncTeX are not available there. Updates download a verified ZIP to extract manually. The macOS instructions below describe the original native app.
+Windows 3.0.1 is the stable Qt/PDFium edition. See the [Windows guide](../windows/README.md) for portable storage, single-instance behavior and ZIP export. It uses file-level snapshot restore, unified changes, simpler completion, current-file word count and basic PDF page inspection. Mac-specific spell checking, full resource inspection, per-hunk history rejection, and built-in SyncTeX are not available there. Updates download a verified ZIP to extract manually. The macOS instructions below describe the original native app.
 
 ## Editing long manuscripts
 

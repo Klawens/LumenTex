@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>A LaTeX editor for writing, reviewing and preparing research papers.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-macOS-arm64.zip"><strong>Download for Apple silicon ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-Windows-x64.zip"><strong>Windows x64 preview ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.0">What's new in 3.0.0</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-macOS-arm64.zip"><strong>Download for Apple silicon 3.0.0 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.1/LumenTex-3.0.1-Windows-x64.zip"><strong>Windows x64 3.0.1 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.1">What's new in 3.0.1</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -18,6 +18,12 @@
 <p align="center"><a href="docs/images/workspace-dark.png">Nature Observatory</a> &nbsp; / &nbsp; <a href="docs/images/workspace-light.png">Nature Editorial</a></p>
 
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
+
+## Windows 3.0.1
+
+- Resize the file tree and outline independently. Press F10 to access the menus.
+- Export a project through **File → Export as ZIP**. Launching again restores the existing window.
+- macOS stays at 3.0.0. [Klawens](https://github.com/Klawens) maintains LumenTex with Windows co-maintainer [ZhongWang](https://github.com/zhongwang-boy).
 
 ## New in 3.0.0 · Suggest a feature and follow it to release
 
@@ -33,11 +39,11 @@ Type one suggestion of up to 300 characters and press Return to review it. **Con
 
 Choose English, Simplified Chinese, Japanese, Korean or German from the globe. Check for updates on launch, hourly or manually.
 
-**Platform note** · Screenshots and shortcuts below are from macOS. Windows is an initial Qt port, untested on Windows. Extract the complete ZIP and open LumenTex.exe. Try a project copy first. [Platform differences and privacy](docs/guide.md#version-230)
+**Windows** · Extract the entire ZIP into a writable folder and launch LumenTex.exe. Keep the adjacent `data/` folder private because it may contain manuscript history. [Windows guide](windows/README.md)
 
 ## Get started
 
-1. **Install** the [macOS app](https://github.com/Klawens/LumenTex/releases/latest) and a TeX distribution. The download requires Apple silicon and macOS 14 or later. It is ad hoc signed and has not been notarized by Apple.
+1. **Install** the [macOS app](https://github.com/Klawens/LumenTex/releases/tag/v3.0.0) and a TeX distribution. The download requires Apple silicon and macOS 14 or later. It is ad hoc signed and has not been notarized by Apple.
 2. **Open a project** with <kbd>⌘</kbd> <kbd>O</kbd>. Check the **MAIN** file, choose your engine and press <kbd>⌘</kbd> <kbd>B</kbd>. Enable automatic builds in Settings if you want to compile on save.
 3. **Save a starting point** before a revision. Choose **Manuscript → Review → Start History**. Name a milestone to keep the exact draft you sent to a coauthor.
 

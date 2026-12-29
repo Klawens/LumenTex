@@ -17,7 +17,7 @@ import urllib.request
 import uuid
 import zipfile
 
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 BASE = Path(__file__).resolve().parent
 REPO = "https://github.com/Klawens/LumenTex"
 HOST = "hk.wwszxc.tax"
@@ -407,25 +407,29 @@ def pulse(session):
 
 def latest():
     with urllib.request.urlopen(
-        "https://api.github.com/repos/Klawens/LumenTex/releases/latest", timeout=12
-    ) as r:
-        meta = json.loads(r.read(2000000))
-    tag = meta["tag_name"]
-    if meta["draft"] or meta["prerelease"] or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-        return
-    if tuple(map(int, tag[1:].split("."))) <= tuple(map(int, VERSION.split("."))):
-        return
-    name = f"LumenTex-{tag[1:]}-Windows-x64.zip"
-    asset = next(
-        (
-            a
-            for a in meta["assets"]
-            if a["name"] == name
-            and a["browser_download_url"] == f"{REPO}/releases/download/{tag}/{name}"
-        ),
-        None,
-    )
-    return tag, asset
+        "https://api.github.com/repos/Klawens/LumenTex/releases?per_page=30", timeout=12
+    ) as response:
+        releases = json.loads(response.read(4_000_000))
+    return windows_update(releases)
+
+
+def windows_update(releases):
+    current = tuple(map(int, VERSION.split(".")))
+    result = None
+    for meta in releases:
+        tag = meta["tag_name"]
+        if meta["draft"] or meta["prerelease"] or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+            continue
+        version = tuple(map(int, tag[1:].split(".")))
+        if version <= current:
+            continue
+        name = f"LumenTex-{tag[1:]}-Windows-x64.zip"
+        url = f"{REPO}/releases/download/{tag}/{name}"
+        asset = next((a for a in meta["assets"] if a["name"] == name
+                      and a["browser_download_url"] == url), None)
+        if asset:
+            current, result = version, (tag, asset)
+    return result
 
 
 def download(asset):
