@@ -1,6 +1,7 @@
 """Local build, history and network operations. No Qt on worker threads."""
 
 import difflib
+import filecmp
 import hashlib
 import http.client
 import json
@@ -21,7 +22,8 @@ BASE = Path(__file__).resolve().parent
 REPO = "https://github.com/Klawens/LumenTex"
 HOST = "hk.wwszxc.tax"
 PIN = "87733ccce51f68905fa236febb176f5d87a0947e8cd49af6a8c77d95bb8634fd"
-DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LumenTex"
+DATA = BASE.parent / "data"
+LEGACY_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LumenTex"
 SOURCES = {".tex", ".bib", ".cls", ".sty", ".bst", ".txt", ".md", ".ltx", ".tikz", ".csv", ".py"}
 AUX = {
     ".aux",
@@ -40,6 +42,40 @@ ENGINES = ["pdflatex", "xelatex", "lualatex", "latexmk", "tectonic"]
 NO_WINDOW = getattr(sp, "CREATE_NO_WINDOW", 0)
 
 
+def data_dir(*parts):
+    folder = DATA.joinpath(*parts)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def temporary_environment():
+    return dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(data_dir("temp")))
+
+
+def prepare_storage():
+    """Keep the application's temporary files local without changing Windows settings."""
+    for folder in ("config", "history", "builds", "cache", "logs"):
+        data_dir(folder)
+    os.environ.update(temporary_environment())
+    # tempfile may have cached the system location before the application started.
+    tempfile.tempdir = str(DATA / "temp")
+
+
+def tex_environment(**options):
+    """Only TeX subprocesses should use these caches. Keep user packages and fonts visible."""
+    env = os.environ.copy()
+    env.update(temporary_environment())
+    tex_cache = data_dir("cache", "texlive").as_posix()
+    env.update(
+        TEXMFVAR=tex_cache,
+        TEXMFCACHE=tex_cache + os.pathsep + "$TEXMFSYSVAR",
+        TECTONIC_CACHE_DIR=str(DATA / "cache" / "tectonic"),
+        PAR_GLOBAL_TMPDIR=env["TEMP"],
+    )
+    env.update(options)
+    return env
+
+
 def atomic(path, payload):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         f.write(payload)
@@ -49,7 +85,10 @@ def atomic(path, payload):
         Path(f.name).unlink(missing_ok=True)
 
 
-def walk(root):
+def walk(root, *, auxiliary=False):
+    # Never include build copies or archives in the next snapshot of a parent folder.
+    if root.is_relative_to(DATA):
+        return
     for folder, dirs, files in os.walk(root):
         d = Path(folder)
         dirs[:] = [
@@ -58,14 +97,14 @@ def walk(root):
             if not s.startswith(".")
             and not (d / s).is_symlink()
             and not (d / s).is_junction()
-            and (d / s) != DATA
+            and (d / s) not in (DATA, LEGACY_DATA)
         ]
         for name in files:
             p = d / name
             if (
-                not name.startswith(".")
+                (auxiliary or not name.startswith("."))
                 and not p.is_symlink()
-                and not any(name.endswith(x) for x in AUX)
+                and any(name.endswith(x) for x in AUX) == auxiliary
             ):
                 yield p
 
@@ -115,9 +154,7 @@ def detect(root, paths):
 
 
 def history(root):
-    d = DATA / "history" / project_id(root)
-    d.mkdir(exist_ok=True, parents=True)
-    return d
+    return data_dir("history", project_id(root))
 
 
 def snapshot(root, title):
@@ -128,6 +165,99 @@ def snapshot(root, title):
             z.write(f, f.relative_to(root).as_posix())
     path.with_suffix(".tmp").replace(path)
     return path
+
+
+# Submission archives retain bibliographies. Keep the build and history filters unchanged.
+ZIP_SKIP_SUFFIXES = tuple(AUX - {".bbl"}) + (
+    ".synctex", ".synctex.gz(busy)", ".synctex(busy)", ".bcf-saved", ".bbl-saved",
+    ".lof", ".lot", ".nav", ".snm", ".vrb", ".xdv", ".dvi", ".idx", ".ind", ".ilg",
+    ".glo", ".glg", ".gls", ".glsdefs", ".acn", ".acr", ".alg", ".tmp", ".bak", ".swp", "~",
+)
+
+
+def _submission_files(root, destination):
+    def fail(error):
+        raise error  # A read failure must not silently produce a partial submission.
+
+    for folder, dirs, files in os.walk(root, onerror=fail):
+        parent = Path(folder)
+        dirs[:] = sorted(
+            name for name in dirs
+            if not name.startswith(".")
+            and name.casefold() not in {"__pycache__", "__macosx"}
+            and (parent / name) not in (DATA, LEGACY_DATA)
+            and not (parent / name).is_symlink()
+            and not (parent / name).is_junction()
+        )
+        if parent != root and not dirs and not files:
+            yield parent, parent.relative_to(root)
+        for name in sorted(files):
+            path = parent / name
+            lower = name.casefold()
+            if (
+                path == destination
+                or path.is_symlink()
+                or (name.startswith(".") and lower != ".latexmkrc")
+                or lower in {"desktop.ini", "thumbs.db"}
+                or name.startswith("~$")
+                or lower.endswith(ZIP_SKIP_SUFFIXES)
+            ):
+                continue
+            yield path, path.relative_to(root)
+
+
+def _submission_bbl(root, main):
+    """A normal build copies only the PDF back. Match that PDF before using its cached BBL."""
+    if not main or not main.is_relative_to(root):
+        return
+    pdf = main.with_suffix(".pdf")
+    relative = main.relative_to(root).with_suffix(".bbl")
+    if (root / relative).exists() or not pdf.is_file() or pdf.is_symlink():
+        return
+    builds = DATA / "builds" / project_id(root)
+    if not builds.is_dir():
+        return
+    for stage in builds.iterdir():
+        if not re.fullmatch("[0-9a-f]{32}", stage.name) or stage.is_symlink() or stage.is_junction():
+            continue
+        bbl = stage / relative
+        cached_pdf = bbl.with_suffix(".pdf")
+        if (
+            bbl.is_file() and cached_pdf.is_file()
+            and bbl.resolve().is_relative_to(stage) and cached_pdf.resolve().is_relative_to(stage)
+            and filecmp.cmp(pdf, cached_pdf, shallow=False)
+        ):
+            return bbl, relative
+
+
+def export_zip(root, destination, main=None, stop=None):
+    """Stream project-relative paths and publish only a complete ZIP, even on overwrite."""
+    if destination.suffix.casefold() != ".zip":
+        raise ValueError("Expected a ZIP file.")
+    if root.is_relative_to(DATA) or root.is_relative_to(LEGACY_DATA):
+        raise ValueError("No project open")
+    with tempfile.NamedTemporaryFile(
+        dir=destination.parent, prefix=".lumentex-", suffix=".tmp", delete=False
+    ) as tmp:
+        pending = Path(tmp.name)
+    try:
+        with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
+            for path, relative in _submission_files(root, destination):
+                if stop and stop.is_set():
+                    return
+                archive.write(path, relative.as_posix())
+            if not archive.infolist():
+                raise ValueError("No files to export.")
+            bibliography = _submission_bbl(root, main)
+            if bibliography:
+                path, relative = bibliography
+                archive.write(path, relative.as_posix())
+        if stop and stop.is_set():
+            return
+        pending.replace(destination)
+        return destination
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def diff(root, revision):
@@ -158,6 +288,7 @@ def compile_project(root, main, engine, overrides, stop, log):
         else:
             shutil.copyfile(path, target)
     source = stage / main.relative_to(root)
+    environment = tex_environment()
 
     def run(tool, *args):
         exe = shutil.which(tool + ".exe")
@@ -166,6 +297,7 @@ def compile_project(root, main, engine, overrides, stop, log):
         with sp.Popen(
             [exe, *args],
             cwd=source.parent,
+            env=environment,
             stdout=sp.PIPE,
             stderr=sp.STDOUT,
             stdin=sp.DEVNULL,
@@ -301,7 +433,7 @@ def download(asset):
         body = r.read(150_000_000)
     if len(body) != asset["size"] or asset.get("digest") != "sha256:" + hashlib.sha256(body).hexdigest():
         raise ValueError("Checksum mismatch")
-    folder = Path(tempfile.mkdtemp(prefix="LumenTex-update-"))
+    folder = Path(tempfile.mkdtemp(prefix="LumenTex-update-", dir=data_dir("cache", "updates")))
     atomic(folder / asset["name"], body)
     os.startfile(folder)
 

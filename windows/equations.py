@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import tempfile
 
+import services as svc
+
 
 _ENV = r"(?:equation|align|gather|multline)\*?"
 _SPANS = [
@@ -104,12 +106,12 @@ def render(source):
                      if (path := shutil.which(name + (".exe" if os.name == "nt" else "")))), None)
     if not compiler:
         raise RuntimeError("No TeX compiler found for equation preview.")
-    with tempfile.TemporaryDirectory(prefix="LumenTex-eq-") as folder:
+    with tempfile.TemporaryDirectory(prefix="LumenTex-eq-", dir=svc.data_dir("temp")) as folder:
         root = Path(folder)
         (root / "eq.tex").write_text(source, encoding="utf-8")
         proc = subprocess.run(
             [compiler, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "eq.tex"],
-            env=dict(os.environ, openin_any="p", openout_any="p"),
+            env=svc.tex_environment(openin_any="p", openout_any="p"),
             cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=12, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )

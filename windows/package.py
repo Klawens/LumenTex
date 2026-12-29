@@ -58,7 +58,10 @@ for prefix, digest in pins.items():
             if name.endswith(("qpdf.dll", ".lib", ".pyi")):
                 continue
             archive.extract(name, runtime)
-for name in ("lumentex.py", "services.py", "equations.py", "formatting.py", "references.py", "pdflinks.py"):
+for name in (
+    "lumentex.py", "editorial.py", "workspace.py", "sheets.py",
+    "services.py", "equations.py", "formatting.py", "references.py", "pdflinks.py",
+):
     source = (root / "windows" / name).read_bytes()
     compile(source, name, "exec")
     (runtime / name).write_bytes(source)

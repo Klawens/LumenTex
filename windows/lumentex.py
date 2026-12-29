@@ -18,7 +18,71 @@ import formatting
 import references
 import pdflinks
 
+
+class _WindowsInstance:
+    """One owner per portable installation and Windows session."""
+
+    def __init__(self, folder):
+        import _winapi as win
+        import mmap
+
+        key = "Local\\LumenTex." + uuid.uuid5(uuid.NAMESPACE_URL, folder.as_uri().casefold()).hex
+        # Create the auto-reset event first so a second launch during Qt startup
+        # can leave a wake-up pending until the main window is ready.
+        self.wake = win.CreateEventW(0, False, False, key + ".activate")
+        self.pid = mmap.mmap(-1, 4, tagname=key + ".pid")
+        self.lock = win.CreateMutexW(0, False, key + ".mutex")
+        # An abandoned mutex also grants ownership after an unexpected exit.
+        if win.WaitForSingleObject(self.lock, 100) == win.WAIT_TIMEOUT:
+            import ctypes
+
+            owner = int.from_bytes(self.pid[:], "little")
+            if 0 < owner < 0xFFFFFFFF:
+                ctypes.windll.user32.AllowSetForegroundWindow(owner)
+            win.SetEvent(self.wake)
+            sys.exit(0)
+        self.pid[:] = os.getpid().to_bytes(4, "little")
+
+    def run(self, app, window, worker):
+        import _winapi as win
+
+        def activate():
+            if window.isMinimized():
+                window.setWindowState(window.windowState() & ~Qt.WindowMinimized)
+            if not window.isVisible():
+                window.show()
+            target = app.activeModalWidget() or window
+            target.raise_()
+            target.activateWindow()
+
+        # Wait without polling. Only the Qt thread may restore the window.
+        stopping = Event()
+
+        def listen():
+            while True:
+                win.WaitForSingleObject(self.wake, win.INFINITE)
+                if stopping.is_set():
+                    return
+                worker.completed.emit(activate)
+
+        listener = Thread(target=listen, daemon=True)
+        listener.start()
+        try:
+            return app.exec()
+        finally:
+            stopping.set()
+            win.SetEvent(self.wake)
+            listener.join()
+            self.pid.close()
+            win.CloseHandle(self.wake)
+            win.ReleaseMutex(self.lock)
+            win.CloseHandle(self.lock)
+
+
 BASE = svc.BASE
+if __name__ == "__main__" and os.name == "nt":
+    instance = _WindowsInstance(BASE)
+
 if (BASE / "PySide6").is_dir():
     dll_dirs = [
         os.add_dll_directory(str(BASE / name)) for name in ("PySide6", "shiboken6", "pypdfium2_raw")
@@ -47,6 +111,8 @@ from PySide6.QtGui import (
     QTextCursor,
     QTextCharFormat,
     QKeySequence,
+    QTextFormat,
+    QShortcut,
     QImage,
     QPixmap,
 )
@@ -55,23 +121,21 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QWidget,
     QPlainTextEdit,
-    QTabWidget,
-    QTabBar,
-    QTreeWidget,
+    QPlainTextDocumentLayout,
     QTreeWidgetItem,
     QListWidget,
     QSplitter,
     QVBoxLayout,
     QHBoxLayout,
-    QDialog,
     QMenu,
-    QMenuBar,
+    QTextEdit,
     QLineEdit,
     QPushButton,
     QLabel,
     QComboBox,
     QCheckBox,
     QMessageBox,
+    QProgressDialog,
     QInputDialog,
     QSystemTrayIcon,
     QCompleter,
@@ -82,9 +146,67 @@ from PySide6.QtWidgets import (
     QFontDialog,
 )
 import pypdfium2 as pdfium
+import workspace as ui
+import sheets
+from editorial import font, glyph, DARK, THEMES
 
-prefs = QSettings("LumenTex", "LumenTex")
+
+def local_preferences():
+    path = svc.DATA / "config" / "LumenTex.ini"
+    settings = QSettings(str(path), QSettings.IniFormat)
+    settings.setFallbacksEnabled(False)
+    return settings
+
+
+if __name__ == "__main__":
+    try:
+        svc.prepare_storage()
+        QSettings.setDefaultFormat(QSettings.IniFormat)
+        QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(svc.DATA / "config"))
+    except OSError as error:
+        app = QApplication(sys.argv)
+        QMessageBox.warning(None, "LumenTex", f"{svc.DATA}\n{error}")
+        sys.exit(1)
+
+prefs = local_preferences()
 catalog = json.loads((BASE / "languages.json").read_text(encoding="utf8"))
+catalog.update(
+    {
+        "Menu  ·  F10": ["Menu  ·  F10", "菜单  ·  F10", "メニュー  ·  F10", "메뉴  ·  F10", "Menü  ·  F10"],
+        "Close": ["Close", "关闭", "閉じる", "닫기", "Schließen"],
+        "Minimize": ["Minimize", "最小化", "最小化", "최소화", "Minimieren"],
+        "Maximize": [
+            "Maximize / Restore",
+            "最大化或还原",
+            "最大化 / 復元",
+            "최대화 / 복원",
+            "Maximieren / Wiederherstellen",
+        ],
+        "Toggle Light / Dark": ["Toggle Light / Dark", "切换浅色或深色", "明暗を切り替え", "밝게 / 어둡게", "Hell / Dunkel"],
+        "Engine": ["Engine", "编译引擎", "エンジン", "엔진", "Compiler"],
+        "Export as ZIP…": ["Export as ZIP…", "导出为 ZIP…", "ZIP として書き出す…", "ZIP으로 내보내기…", "Als ZIP exportieren…"],
+        "Save all changes before exporting?": [
+            "Save all changes before exporting?", "有尚未保存的修改，是否全部保存后再导出？",
+            "書き出す前にすべての変更を保存しますか？", "내보내기 전에 모든 변경 사항을 저장할까요?",
+            "Alle Änderungen vor dem Export speichern?",
+        ],
+        "Existing PDFs will be included without recompiling.": [
+            "Existing PDFs will be included without recompiling.", "将包含已有的 PDF，导出时不会重新编译。",
+            "再コンパイルせずに既存の PDF を含めます。", "다시 컴파일하지 않고 기존 PDF를 포함합니다.",
+            "Vorhandene PDFs werden ohne erneutes Kompilieren übernommen.",
+        ],
+        "Replace “%@”?": ["Replace “%@”?", "是否替换“%@”？", "「%@」を置き換えますか？", "‘%@’을(를) 바꿀까요?", "„%@“ ersetzen?"],
+        "Exporting ZIP…": ["Exporting ZIP…", "正在导出 ZIP…", "ZIP を書き出し中…", "ZIP 내보내는 중…", "ZIP wird exportiert…"],
+        "No files to export.": [
+            "No files to export.", "项目中没有可导出的文件。", "書き出せるファイルがありません。",
+            "내보낼 파일이 없습니다.", "Keine Dateien zum Exportieren.",
+        ],
+        "ZIP export failed.": [
+            "ZIP export failed.", "ZIP 导出失败。", "ZIP の書き出しに失敗しました。",
+            "ZIP 내보내기에 실패했습니다.", "ZIP-Export fehlgeschlagen.",
+        ],
+    }
+)
 langs = {"en": "English", "zh": "简体中文", "ja": "日本語", "ko": "한국어", "de": "Deutsch"}
 language = prefs.value("language", QLocale.system().name()[:2])
 if language not in langs:
@@ -127,11 +249,7 @@ def combo(labels):
 
 
 def dialog(parent, name, w=720, h=530):
-    d = QDialog(parent)
-    d.setWindowTitle(tr(name))
-    d.resize(w, h)
-    d.box = QVBoxLayout(d)
-    return d
+    return sheets.Sheet(parent, name, w, h)
 
 
 def readonly(text=""):
@@ -177,25 +295,77 @@ def report(text):
 
 
 class Highlight(QSyntaxHighlighter):
-    rules = [
-        (re.compile(p), c)
-        for p, c in [
-            (r"\\[a-zA-Z@]+\*?", "#9cbdf1"),
-            (r"\\(?:sub)*section\*?\{.*?\}|\\(?:title|author)\{.*?\}", "#ff7479"),
-            (r"\\(?:begin|end)\{[^}]+\}", "#cba4ed"),
-            (r"\$[^$]*\$|\\(?:ref|cite)\{[^}]+\}", "#55baa3"),
-            (r"(?<!\\)%.*", "#818797"),
-        ]
+    latex = [
+        (r"[\{\}\[\]]", "brace"),
+        (r"\$\$.*?\$\$|\$[^$\n]+\$|\\\[.*?\\\]|\\\(.*?\\\)", "math"),
+        (r"\\[a-zA-Z@]+\*?|\\[%$&#_{}]", "keyword"),
+        (
+            r"\\(?:cite|citep|citet|autocite|parencite|textcite|ref|eqref|autoref|cref|Cref|pageref|label|input|include|includegraphics|bibliography|addbibresource|usepackage|documentclass)\*?(?:\[[^\]]*\])?\{[^}]*\}",
+            "reference",
+        ),
+        (r"\\(?:begin|end)\{[^}]+\}", "environment"),
+        (
+            r"\\(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph|title|author)\*?(?:\[[^\]]*\])?\{[^}]*\}",
+            "section",
+        ),
+        (r"(?<!\\)%.*$", "comment"),
     ]
+    other = {
+        ".bib": [
+            (r'"(?:[^"\\]|\\.)*"', "string"),
+            (r"^\s*[\w-]+\s*(?==)", "keyword"),
+            (r"@[a-zA-Z]+\s*\{[^,\s}]*", "environment"),
+            (r"^\s*%.*", "comment"),
+        ],
+        ".md": [
+            (r"[^ ]*[*][*].+?[*][*]", "environment"),
+            (r"^#{1,6}\s+.*", "section"),
+            (r"\[[^\]]+\]\([^)]+\)", "keyword"),
+        ],
+        ".py": [
+            (
+                r"\b(?:def|class|import|from|as|return|if|elif|else|for|while|in|try|except|finally|with|yield|lambda|pass|break|continue|True|False|None|and|or|not|is|async|await)\b",
+                "keyword",
+            ),
+            (r"\b\d+(?:\.\d+)?\b", "math"),
+            (r"""".*?"|'.*?'""", "string"),
+            (r"#.*$", "comment"),
+        ],
+        ".txt": [],
+        ".csv": [],
+    }
+
+    def __init__(self, editor):
+        super().__init__(editor.document())
+        self.rules = [
+            (re.compile(p), name) for p, name in self.other.get(editor.path.suffix.lower(), self.latex)
+        ]
+        self.apply(editor.owner.t)
+
+    def apply(self, theme):
+        self.formats = {}
+        for _, name in self.rules:
+            fmt = QTextCharFormat()
+            fmt.setForeground(QColor(getattr(theme, name)))
+            if name in ("section", "environment"):
+                fmt.setFontWeight(QFont.Bold)
+            if name == "comment":
+                fmt.setFontItalic(True)
+            self.formats[name] = fmt
+        self.rehighlight()
 
     def highlightBlock(self, text):
-        for pattern, color in self.rules:
+        offsets = None
+        if any(ord(c) > 0xFFFF for c in text):
+            offsets = [0]
+            for c in text:
+                offsets.append(offsets[-1] + 1 + (ord(c) > 0xFFFF))
+        for pattern, name in self.rules:
             for m in pattern.finditer(text):
-                self.setFormat(
-                    len(text[: m.start()].encode("utf-16-le")) // 2,
-                    len(m[0].encode("utf-16-le")) // 2,
-                    QColor(color),
-                )
+                start, end = m.span()
+                if offsets:
+                    start, end = offsets[start], offsets[end]
+                self.setFormat(start, end - start, self.formats[name])
 
 
 class Gutter(QWidget):
@@ -210,8 +380,16 @@ class Gutter(QWidget):
             if rect.top() > y:
                 break
             if block.isVisible() and rect.top() <= y < rect.bottom():
+                if event.position().x() >= self.width() - 9 and editor.foldable(block):
+                    editor.setTextCursor(QTextCursor(block))
+                    editor.owner.fold()
+                    return
                 cursor = QTextCursor(block)
-                end = block.next().position() if block.next().isValid() else editor.document().characterCount() - 1
+                end = (
+                    block.next().position()
+                    if block.next().isValid()
+                    else editor.document().characterCount() - 1
+                )
                 cursor.setPosition(end, QTextCursor.KeepAnchor)
                 editor.setFocus()
                 editor.setTextCursor(cursor)
@@ -222,32 +400,68 @@ class Gutter(QWidget):
         editor = self.parent()
         b = editor.firstVisibleBlock()
         painter = QPainter(self)
-        painter.setFont(QFont("Cascadia Mono", 9))
-        painter.setPen(QColor("#868996"))
+        t = editor.owner.t
+        painter.fillRect(self.rect(), QColor(t.gutter))
+        painter.fillRect(self.width() - 1, 0, 1, self.height(), QColor(t.rule))
+        current = editor.textCursor().blockNumber()
         while b.isValid():
-            y = int(editor.blockBoundingGeometry(b).translated(editor.contentOffset()).top())
+            y = round(editor.blockBoundingGeometry(b).translated(editor.contentOffset()).top())
             if y > self.height():
                 break
             if b.isVisible():
+                active = b.blockNumber() == current
+                painter.setFont(font(12, 700 if active else 500))
+                painter.setPen(QColor(t.current if active else t.number))
+                h = editor.fontMetrics().height()
                 painter.drawText(
-                    QRect(0, y, 36, editor.fontMetrics().height()),
+                    QRect(0, y, self.width() - 10, h),
                     Qt.AlignRight | Qt.AlignVCenter,
                     str(b.blockNumber() + 1),
                 )
+                if editor.foldable(b):
+                    name = "down" if b.next().isVisible() else "right"
+                    glyph(painter, name, t.number, self.width() - 10, y + h / 2 - 4, 8)
             b = b.next()
+
+
+class ManuscriptLayout(QPlainTextDocumentLayout):
+    """Keep the Charter line pitch close to AppKit without editing document formats."""
+
+    def blockBoundingRect(self, block):
+        result = super().blockBoundingRect(block)
+        if not block.isValid() or not block.isVisible() or not block.layout().lineCount():
+            return result
+        layout = block.layout()
+        y = 0
+        for n in range(layout.lineCount()):
+            line = layout.lineAt(n)
+            space = max(0, line.height() * 0.30)
+            pos = line.position()
+            pos.setY(y + space * 0.65)
+            line.setPosition(pos)
+            y += line.height() + space
+        result.setHeight(y)
+        return result
 
 
 class Editor(QPlainTextEdit):
     def __init__(self, owner, path):
         super().__init__()
         self.owner, self.path = owner, path
+        self.open_headings = set()
         self.setFrameStyle(QFrame.NoFrame)
-        self.setViewportMargins(44, 0, 0, 0)
+        self.setObjectName("source")
+        self.manuscript_layout = ManuscriptLayout(self.document())
+        self.document().setDocumentLayout(self.manuscript_layout)
+        self.document().setDocumentMargin(0)
         self.gutter = Gutter(self)
         self.updateRequest.connect(lambda *_: self.gutter.update())
         self.reload()
-        self.highlighter = Highlight(self.document())
-        self.setFont(owner.font_choice())
+        self.highlighter = Highlight(self)
+        self.refresh_style()
+        self.blockCountChanged.connect(self.resize_gutter)
+        self.cursorPositionChanged.connect(self.highlight_line)
+        self.selectionChanged.connect(owner.selection_count)
         self.setLineWrapMode(
             QPlainTextEdit.LineWrapMode.WidgetWidth
             if prefs.value("wrap", True, bool)
@@ -265,6 +479,33 @@ class Editor(QPlainTextEdit):
         self.textChanged.connect(owner.hide_equation)
         self.verticalScrollBar().valueChanged.connect(owner.hide_equation)
         self.horizontalScrollBar().valueChanged.connect(owner.hide_equation)
+
+    def refresh_style(self):
+        self.setFont(self.owner.font_choice())
+        self.setTabStopDistance(self.fontMetrics().horizontalAdvance("    "))
+        self.highlighter.apply(self.owner.t)
+        self.resize_gutter()
+        self.highlight_line()
+
+    def resize_gutter(self, *_):
+        self.gutter_width = max(33, 16 + len(str(self.blockCount())) * 8)
+        self.setViewportMargins(self.gutter_width + 20, 0, 10, 0)
+        self.gutter.setGeometry(0, 0, self.gutter_width, self.height())
+
+    def highlight_line(self):
+        selection = QTextEdit.ExtraSelection()
+        selection.format.setBackground(QColor(self.owner.t.active))
+        selection.format.setProperty(QTextFormat.FullWidthSelection, True)
+        selection.cursor = self.textCursor()
+        selection.cursor.clearSelection()
+        self.setExtraSelections([selection])
+        self.gutter.update()
+
+    @staticmethod
+    def foldable(block):
+        return block.next().isValid() and re.match(
+            r"\s*\\(?:(?:sub)*section|chapter|begin)\*?\{", block.text()
+        )
 
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
@@ -304,7 +545,7 @@ class Editor(QPlainTextEdit):
         if hasattr(self, "gutter"):
             if self is self.owner.current():
                 self.owner.hide_equation()
-            self.gutter.setGeometry(0, 0, 42, self.height())
+            self.gutter.setGeometry(0, 0, getattr(self, "gutter_width", 33), self.height())
 
     def complete_word(self, word):
         self.insertPlainText(word[len(self.complete.completionPrefix()) :])
@@ -364,7 +605,14 @@ class PDF(QScrollArea):
         self.owner = owner
         self.pages = []
         self.document = None
+        self.setObjectName("pdf")
+        self.setFrameShape(QFrame.NoFrame)
         self.scale = 1.05
+        self.fit_width = True
+        self.refit = QTimer(self)
+        self.refit.setSingleShot(True)
+        self.refit.timeout.connect(self.fit_page)
+        self.verticalScrollBar().valueChanged.connect(self.refresh_controls)
         self.visible = set()
         self.setAlignment(Qt.AlignHCenter)
         self.verticalScrollBar().valueChanged.connect(self.render)
@@ -376,7 +624,9 @@ class PDF(QScrollArea):
         self.inline_back = button("↩", self.go_back)
         self.inline_back.setParent(self.viewport())
         self.inline_back.setFixedSize(28, 24)
-        self.inline_back.setStyleSheet("background:#087cf0;color:white;border-radius:12px;padding:0;font-size:17px")
+        self.inline_back.setStyleSheet(
+            "background:#087cf0;color:white;border-radius:12px;padding:0;font-size:17px"
+        )
         self.inline_back.hide()
         self.verticalScrollBar().valueChanged.connect(self.place_back)
         self.horizontalScrollBar().valueChanged.connect(self.place_back)
@@ -393,6 +643,33 @@ class PDF(QScrollArea):
         super().resizeEvent(event)
         if hasattr(self, "marked_page"):
             self.place_back()
+            if self.fit_width and self.pages:
+                self.refit.start(70)
+
+    def page_index(self):
+        y = self.verticalScrollBar().value() + self.viewport().height() // 2
+        for i, page in enumerate(self.pages):
+            if page.y() + page.height() >= y:
+                return i
+        return max(0, len(self.pages) - 1)
+
+    def refresh_controls(self, *_):
+        if self is self.owner.viewer.currentWidget():
+            self.owner.viewer.update_controls()
+
+    def fitted_scale(self):
+        page_width = max(p[0] for p in self.sizes)
+        return max(0.1, min(4.0, (self.viewport().width() - 26) / page_width))
+
+    def fit_page(self):
+        if self.fit_width and self.pages and self.viewport().width() > 50:
+            target = self.fitted_scale()
+            if abs(self.scale - target) > 0.001:
+                v = self.verticalScrollBar()
+                previous = v.value() / self.scale
+                self.rescale(target)
+                v.setValue(round(previous * target))
+                self.refresh_controls()
 
     def place_back(self, *_):
         if self.marked_page is None:
@@ -414,7 +691,9 @@ class PDF(QScrollArea):
         self.inline_back.raise_()
 
     def follow_link(self, label, pos):
-        dest = pdflinks.destination(self.document, label.index, label.width(), label.height(), pos.x(), pos.y())
+        dest = pdflinks.destination(
+            self.document, label.index, label.width(), label.height(), pos.x(), pos.y()
+        )
         if dest is None:
             return
         n = dest[0]
@@ -424,9 +703,9 @@ class PDF(QScrollArea):
         del self.history[:-64]
         self.clear_mark()
         self.marked_page = self.pages[n]
-        self.mark = [QRect(*(round(c*self.scale) for c in row)) for row in lines]
+        self.mark = [QRect(*(round(c * self.scale) for c in row)) for row in lines]
         if not self.mark:
-            self.mark = [QRect(round(x*self.scale), round(y*self.scale), 1, 1)]
+            self.mark = [QRect(round(x * self.scale), round(y * self.scale), 1, 1)]
         self.marked_page.update()
         self.owner.guard = True
         try:
@@ -461,17 +740,24 @@ class PDF(QScrollArea):
         self.clear_mark()
         if self.path != path:
             self.history.clear()
+            self.fit_width = True
         old = self.verticalScrollBar().value() if self.path == path else 0
         self.path = path
         self.pages = []
         self.visible = set()
         self.document = None
         w = QWidget()
+        w.setObjectName("paperStack")
         box = QVBoxLayout(w)
+        box.setSpacing(12)
+        box.setContentsMargins(10, 10, 10, 10)
+        box.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
         if path.suffix.lower() == ".pdf":
             self.document = pdfium.PdfDocument(path.read_bytes())
-            for i in range(len(self.document)):
-                pw, ph = self.document.get_page_size(i)
+            self.sizes = [self.document.get_page_size(i) for i in range(len(self.document))]
+            if self.fit_width and self.sizes and self.viewport().width() > 50:
+                self.scale = self.fitted_scale()
+            for i, (pw, ph) in enumerate(self.sizes):
                 label = PageLabel()
                 label.index, label.pdf = i, self
                 label.setFixedSize(int(pw * self.scale), int(ph * self.scale))
@@ -484,9 +770,12 @@ class PDF(QScrollArea):
                 QPixmap(str(path)).scaledToWidth(max(200, self.width() - 30), Qt.SmoothTransformation)
             )
             box.addWidget(label)
-        w.adjustSize()
+        box.activate()
+        w.resize(box.sizeHint())
         self.setWidget(w)
         self.verticalScrollBar().setValue(old)
+        if self.fit_width:
+            self.refit.start(20)
         QTimer.singleShot(0, self.render)
         self.owner.update_back()
 
@@ -503,13 +792,18 @@ class PDF(QScrollArea):
             self.pages[i].clear()
         for i in visible - self.visible:
             page = self.document[i]
-            bmp = page.render(scale=self.scale * 1.5, rev_byteorder=True, prefer_bgrx=True)
+            dpr = self.devicePixelRatioF()
+            bmp = page.render(scale=self.scale * max(1.75, dpr), rev_byteorder=True, prefer_bgrx=True)
             fmt = QImage.Format_RGB888 if bmp.n_channels == 3 else QImage.Format_RGBX8888
-            q = QImage(bytes(bmp.buffer), bmp.width, bmp.height, bmp.stride, fmt)
+            data = bytes(bmp.buffer)
+            q = QImage(data, bmp.width, bmp.height, bmp.stride, fmt)
             label = self.pages[i]
-            label.setPixmap(
-                QPixmap.fromImage(q).scaled(label.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            pix = QPixmap.fromImage(q).scaled(
+                label.size() * dpr, Qt.IgnoreAspectRatio, Qt.SmoothTransformation
             )
+            pix.setDevicePixelRatio(dpr)
+            label.setPixmap(pix)
+            bmp.close()
             page.close()
         self.visible = visible
 
@@ -528,34 +822,29 @@ class PDF(QScrollArea):
         for i, label in enumerate(self.pages):
             pw, ph = self.document.get_page_size(i)
             label.setFixedSize(int(pw * scale), int(ph * scale))
-        self.widget().adjustSize()
         self.widget().layout().activate()
+        self.widget().resize(self.widget().layout().sizeHint())
         self.render()
         self.place_back()
 
     def zoom(self, factor):
-        if self.document:
-            n = min(self.visible or {0})
-            scale = min(
-                3,
-                max(
-                    0.3,
-                    self.scale * factor
-                    if factor
-                    else (self.width() - 30) / self.document.get_page_size(0)[0],
-                ),
-            )
+        if self.pages:
+            self.fit_width = not factor
+            v = self.verticalScrollBar()
+            y = v.value() / self.scale
+            scale = self.fitted_scale() if not factor else min(4, max(0.1, self.scale * factor))
             self.rescale(scale)
-            if self.marked_page is None:
-                self.go(n)
-            else:
-                self.verticalScrollBar().setValue(self.marked_page.y() + self.mark[0].top() - 50)
+            v.setValue(
+                round(y * scale)
+                if self.marked_page is None
+                else self.marked_page.y() + self.mark[0].top() - 50
+            )
+            self.refresh_controls()
 
 
-class RequestBoard(QDialog):
+class RequestBoard(sheets.Sheet):
     def __init__(self, parent):
-        super().__init__(parent)
-        self.resize(560, 510)
+        super().__init__(parent, "Feature requests", 560, 510)
         self.busy = self.more = self.history = False
         self.stack = [0]
         self.last = 0
@@ -573,15 +862,16 @@ class RequestBoard(QDialog):
         self.send = button("", self.confirm_submission)
         self.help = QLabel()
         self.help.setWordWrap(True)
+        self.help.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.count = QLabel()
         self.entry.textChanged.connect(self.state)
-        layout = QVBoxLayout(self)
+        layout = self.box
         layout.addWidget(row(self.tabs, None, self.refresh))
         layout.addWidget(self.listing)
         layout.addWidget(row(self.newer, None, self.older))
         layout.addWidget(self.notice)
         layout.addWidget(row(self.entry, self.send))
-        layout.addWidget(row(self.help, None, self.count))
+        layout.addWidget(row(self.help, self.count))
         for b in self.findChildren(QPushButton):
             b.setAutoDefault(False)
         self.translate()
@@ -600,6 +890,7 @@ class RequestBoard(QDialog):
 
     def message(self):
         import unicodedata
+
         return unicodedata.normalize("NFC", self.entry.text().strip())
 
     def state(self, *_):
@@ -623,7 +914,9 @@ class RequestBoard(QDialog):
         def finish(page):
             self.busy = False
             if page is None:
-                self.notice.setText((receipt + "  " + tr("Could not load requests. Refresh to retry.")).strip())
+                self.notice.setText(
+                    (receipt + "  " + tr("Could not load requests. Refresh to retry.")).strip()
+                )
                 self.tabs.setCurrentIndex(int(self.history))
                 self.state()
                 return
@@ -656,7 +949,9 @@ class RequestBoard(QDialog):
         alert.setWindowTitle(tr("Feature requests"))
         alert.setTextFormat(Qt.PlainText)
         alert.setText(tr("Submit publicly?"))
-        alert.setInformativeText(tr("Everyone can read this message. You cannot edit or withdraw it.") + "\n\n" + text)
+        alert.setInformativeText(
+            tr("Everyone can read this message. You cannot edit or withdraw it.") + "\n\n" + text
+        )
         submit = alert.addButton(tr("Submit"), QMessageBox.AcceptRole)
         cancel = alert.addButton(tr("Cancel"), QMessageBox.RejectRole)
         alert.setDefaultButton(cancel)
@@ -678,13 +973,17 @@ class RequestBoard(QDialog):
 
         def failed(status):
             self.busy = False
-            self.notice.setText(tr({"429": "Too many requests. Try later.",
-                                    "400": "Enter one line of up to 300 characters."}.get(
-                                        status, "Submission unconfirmed. Retry with the same message.")))
+            self.notice.setText(
+                tr(
+                    {
+                        "429": "Too many requests. Try later.",
+                        "400": "Enter one line of up to 300 characters.",
+                    }.get(status, "Submission unconfirmed. Retry with the same message.")
+                )
+            )
             self.state()
 
         worker.run(lambda: svc.submit_feature(*payload), done, failed)
-
 
 
 class Window(QMainWindow):
@@ -692,8 +991,11 @@ class Window(QMainWindow):
         super().__init__()
         self.setWindowTitle("LumenTex")
         self.setWindowIcon(QIcon(str(BASE / "icon.png")))
-        self.resize(1450, 920)
-        self.setMinimumSize(840, 530)
+        self.setWindowFlag(Qt.FramelessWindowHint)
+        screen = self.screen().availableGeometry()
+        self.setMinimumSize(680, 460)
+        self.resize(min(1420, max(760, screen.width() - 60)), min(900, max(540, screen.height() - 60)))
+        self.move(screen.center() - self.rect().center())
         self.root = self.stage = self.pdfpath = self.stop = self.roles = None
         self.stats = None
         self.retry_delay = 0
@@ -703,10 +1005,6 @@ class Window(QMainWindow):
         self.tokens = uuid.uuid4().hex
         self.last_offer = None
         self.words = QStringListModel(self)
-        self.editors = QTabWidget()
-        self.editors.setTabsClosable(True)
-        self.editors.tabCloseRequested.connect(self.close_tab)
-        self.editors.currentChanged.connect(self.schedule)
         self.equation_token = 0
         # A transparent-to-input child cannot steal focus or cause a tooltip
         # window to fire leaveEvent while a preview is rendering.
@@ -729,146 +1027,18 @@ class Window(QMainWindow):
         self.hover_timer = QTimer(self)
         self.hover_timer.setSingleShot(True)
         self.hover_timer.timeout.connect(lambda: self.equation(self.hover_position))
-        self.editors.currentChanged.connect(self.hide_equation)
-        self.tree = QTreeWidget()
-        self.tree.setHeaderHidden(True)
-        self.tree.setIndentation(11)
-        self.tree.itemClicked.connect(self.tree_click)
-        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.tree.customContextMenuRequested.connect(self.mark)
-        self.outline = QListWidget()
-        self.outline.itemClicked.connect(lambda it: self.goto(it.data(Qt.UserRole)))
-        self.sidebar = QWidget()
-        self.side = QVBoxLayout(self.sidebar)
-        self.project = QLabel("LumenTex")
-        self.project.setObjectName("project")
-        self.side.addWidget(self.project)
-        self.files_head = button("", lambda: self.section(True))
-        self.outline_head = button("", lambda: self.section(False))
-        for w in (self.files_head, self.tree, self.outline_head, self.outline):
-            self.side.addWidget(w)
-        self.tools = [
-            button("", partial(fn)) for fn in (self.review, self.history, self.references, self.inspect)
-        ]
-        for b in self.tools:
-            self.side.addWidget(b)
-        self.rail = []
-        for role in ("MAIN", "REF", "FIG"):
-            b = button(role, partial(self.jump_role, role))
-            self.rail.append(b)
-            self.side.addWidget(b)
-        self.sidebar.setMinimumWidth(74)
-        self.sidebar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
-        self.viewer = QTabWidget()
-        self.viewer.setTabsClosable(True)
-        self.viewer.tabCloseRequested.connect(self.close_preview)
-        self.pdf = PDF(self)
-        self.viewer.addTab(self.pdf, "PDF")
-        self.viewer.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
-        self.log = readonly()
-        self.log.hide()
-        self.middle = QSplitter(Qt.Vertical)
-        self.middle.addWidget(self.editors)
-        self.middle.addWidget(self.log)
-        self.preview = QWidget()
-        v = QVBoxLayout(self.preview)
-        v.setContentsMargins(0, 0, 0, 0)
-        self.link = button("⇅", self.toggle_link)
-        self.link.setFixedWidth(32)
-        self.back_btn = button("↩", lambda: self.viewer.currentWidget().go_back())
-        self.back_btn.setFixedWidth(32)
-        self.viewer.currentChanged.connect(self.update_back)
-        v.addWidget(
-            row(
-                self.link,
-                None,
-                self.back_btn,
-                button("‹", lambda: self.page(-1)),
-                button("›", lambda: self.page(1)),
-                button("−", lambda: self.zoom(0.85)),
-                button("+", lambda: self.zoom(1.18)),
-                button("↔", lambda: self.zoom(0)),
-                button("⌕", self.find_pdf),
-            )
-        )
-        v.addWidget(self.viewer)
-        self.split = QSplitter(Qt.Horizontal)
-        for w in (self.sidebar, self.middle, self.preview):
-            self.split.addWidget(w)
-        self.split.setSizes([230, 600, 600])
-        self.split.setChildrenCollapsible(False)
-        self.split.splitterMoved.connect(self.layout_side)
-        self.engine = combo(svc.ENGINES)
-        self.engine.setCurrentText(prefs.value("engine", "pdflatex"))
-        self.engine.currentTextChanged.connect(lambda t: prefs.setValue("engine", t))
-        self.main = combo([])
-        self.main.setMaximumWidth(180)
-        self.main.activated.connect(self.set_main)
-        self.build_btn = button("", self.build)
-        self.build_btn.setObjectName("compile")
-        self.theme = combo(
-            [
-                "Nature Dark",
-                "Nature Light",
-                "Apple White",
-                "Solarized",
-                "Latte",
-                "Tokyo Night",
-                "Mocha",
-                "Nord Polar",
-            ]
-        )
-        self.theme.setCurrentText(prefs.value("theme", "Nature Dark"))
-        self.theme.currentTextChanged.connect(self.paint_theme)
-        brand = QLabel(" LumenTex<span style='color:#e75060'>.</span>")
-        brand.setFont(QFont(family, 17, QFont.Bold))
-        self.format_btn = button("", self.format_source)
-        self.format_btn.setEnabled(False)
-        self.editors.currentChanged.connect(lambda *_: self.format_btn.setEnabled(
-            self.current() is not None and self.current().path.suffix.lower() in (".tex", ".ltx")))
-        self.bar = row(
-            brand,
-            button("☰", self.toggle_side),
-            button("▱", self.choose),
-            None,
-            self.main,
-            self.engine,
-            self.build_btn,
-            None,
-            self.format_btn,
-            button("∑", self.snippets),
-            button("◐", self.flip),
-            self.theme,
-        )
-        self.status = QLabel()
-        self.cursor = QLabel()
-        self.globe = button("🌐", self.languages)
-        self.online = button("", self.versions)
-        self.board = None
-        self.feature_btn = button("💡", self.show_board)
-        self.feature_btn.setFixedWidth(28)
-        self.feature_btn.setStyleSheet("border:0;padding:0")
-        self.footer = QWidget()
-        from PySide6.QtWidgets import QGridLayout
-
-        f = QGridLayout(self.footer)
-        f.setContentsMargins(6, 0, 7, 0)
-        f.addWidget(row(self.globe, self.status, None), 0, 0)
-        f.addWidget(self.online, 0, 1, Qt.AlignCenter)
-        self.cursor.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        f.addWidget(row(self.feature_btn, None, self.cursor), 0, 2)
-        for l in (self.status, self.cursor):
-            l.setMinimumWidth(0)
-            l.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        f.setColumnStretch(0, 1)
-        f.setColumnStretch(2, 1)
-        body = QWidget()
-        box = QVBoxLayout(body)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(0)
-        for w in (self.bar, self.split, self.footer):
-            box.addWidget(w)
-        self.setCentralWidget(body)
+        ui.setup(self, svc.ENGINES, prefs, tr, family, PDF, readonly)
+        self.menu_shortcut = QShortcut(QKeySequence("F10"), self)
+        self.menu_shortcut.activated.connect(self.show_menu)
+        for shortcut, direction in (("Ctrl+Tab", 1), ("Ctrl+Shift+Tab", -1)):
+            action = QShortcut(QKeySequence(shortcut), self)
+            action.activated.connect(partial(self.cycle_tab, direction))
+        self.theme_auto = prefs.value("themeAuto", False, bool)
+        app.styleHints().colorSchemeChanged.connect(self.follow_system)
+        self.count_revision = 0
+        self.count_timer = QTimer(self)
+        self.count_timer.setSingleShot(True)
+        self.count_timer.timeout.connect(self.update_word_count)
         self.debounce = QTimer(self)
         self.debounce.setSingleShot(True)
         self.debounce.timeout.connect(self.outline_update)
@@ -879,6 +1049,7 @@ class Window(QMainWindow):
         self.tray.activated.connect(lambda *_: self.restore())
         self.tray.show()
         self.translate()
+        self.follow_system()
         self.paint_theme()
         self.pulse_timer = QTimer(self)
         self.pulse_timer.setSingleShot(True)
@@ -897,46 +1068,43 @@ class Window(QMainWindow):
         timer.start(ms)
 
     def font_choice(self):
-        return QFont(prefs.value("font", family), prefs.value("size", 13, int))
+        if prefs.contains("editorPx"):
+            size = prefs.value("editorPx", 16, int)
+        else:
+            size = round(prefs.value("size", 12, int) * 96 / 72)
+        return font(max(10, min(40, size)), 400, prefs.value("font", family))
 
     def paint_theme(self, *_):
-        theme = self.theme.currentText()
-        prefs.setValue("theme", theme)
-        light = theme in ("Nature Light", "Apple White", "Solarized", "Latte")
-        bg = {
-            "Apple White": "#ffffff",
-            "Nature Light": "#fcfaf4",
-            "Solarized": "#fff7df",
-            "Latte": "#eff1f5",
-            "Tokyo Night": "#1a1b26",
-            "Mocha": "#1e1e2e",
-            "Nord Polar": "#2e3440",
-        }.get(theme, "#191a1e")
-        fg, surface, edge, hover = (
-            ("#292832", "#f4f2ed", "#dad8d2", "#e4e1db")
-            if light
-            else ("#e8e6e5", "#202125", "#34363c", "#393c43")
-        )
-        self.setStyleSheet(f"""
-        QWidget{{color:{fg};background:{surface};font-size:13px}}
-        QPlainTextEdit,QListWidget,QTreeWidget{{background:{bg};border:none;padding:4px}}
-        QPlainTextEdit{{font-family:'{self.font_choice().family()}';font-size:{self.font_choice().pointSize()}pt}}
-        QTreeWidget,QListWidget,QTabBar::tab{{font-family:'{family}';font-size:15px}}
-        QTreeWidget::item,QListWidget::item{{height:28px}}
-        QTreeWidget::item:selected,QListWidget::item:selected{{background:{hover};border-radius:5px}}
-        QTabWidget::pane{{border:0}} QTabBar::tab{{padding:7px 10px}}
-        QTabBar::tab:selected{{border-bottom:2px solid #c93446;background:{bg}}}
-        QSplitter::handle{{background:{edge};width:2px}}
-        QPushButton,QComboBox,QLineEdit{{border:1px solid {edge};border-radius:6px;padding:5px 9px}}
-        QPushButton:hover,QComboBox:hover,QMenu::item:selected{{background:{hover}}}
-        QPushButton#compile{{background:#bb2737;color:white;font-weight:bold;min-width:85px}}
-        QLabel#project{{font: bold 21px '{family}';padding:9px 0;border-bottom:2px solid #ae2431}}
-        QMenu::item{{padding:6px 18px}}
-        """)
-        self.link_style()
+        prefs.setValue("theme", self.theme.currentText())
+        ui.apply(self, prefs)
+
+    def follow_system(self, *_):
+        if self.theme_auto:
+            self.theme.setCurrentText(
+                "Nature Dark" if app.styleHints().colorScheme() == Qt.ColorScheme.Dark else "Nature Light"
+            )
+
+    def pick_theme(self, name=None):
+        self.theme_auto = name is None
+        prefs.setValue("themeAuto", self.theme_auto)
+        if name:
+            self.theme.setCurrentText(name)
+        else:
+            self.follow_system()
 
     def flip(self):
-        self.theme.setCurrentIndex(1 if self.theme.currentIndex() == 0 else 0)
+        self.pick_theme("Nature Light" if self.theme.currentText() in DARK else "Nature Dark")
+
+    def show_studio(self):
+        ui.studio(self, prefs)
+
+    def show_menu(self, pos=None):
+        self.menu.popup(pos or self.bar.brand.mapToGlobal(QPoint(0, self.bar.brand.height())))
+
+    def cycle_tab(self, direction):
+        tabs = self.viewer if self.viewer.isAncestorOf(app.focusWidget()) else self.editors
+        if tabs.count():
+            tabs.setCurrentIndex((tabs.currentIndex() + direction) % tabs.count())
 
     def languages(self):
         m = QMenu(self)
@@ -952,9 +1120,17 @@ class Window(QMainWindow):
         language = k
         prefs.setValue("language", k)
         self.translate()
+        self.paint_theme()
+        self.update_word_count()
 
     def translate(self):
-        self.setMenuBar(QMenuBar(self))
+        if hasattr(self, "menu"):
+            for action in self.menu_actions:
+                self.removeAction(action)
+            self.menu.deleteLater()
+            self.traymenu.deleteLater()
+        self.menu = QMenu(self)
+        self.menu_actions = []
         for title, items in [
             (
                 "File",
@@ -964,6 +1140,7 @@ class Window(QMainWindow):
                     ("Save", "Ctrl+S", self.save),
                     ("Save As...", "Ctrl+Shift+S", self.save_as),
                     ("Save All", "Ctrl+Alt+S", self.save_all),
+                    ("Export as ZIP…", "", self.export_zip),
                     ("Close Tab", "Ctrl+W", lambda: self.close_tab(self.editors.currentIndex())),
                     ("Settings...", "Ctrl+,", self.settings),
                     ("Check for Updates…", "", lambda: self.latest(True)),
@@ -990,7 +1167,7 @@ class Window(QMainWindow):
                     (
                         "Toggle Build Issues & Log",
                         "Ctrl+Shift+Y",
-                        lambda: self.log.setVisible(self.log.isHidden()),
+                        self.toggle_log,
                     ),
                     ("Jump to PDF (SyncTeX)", "Ctrl+J", self.sync),
                     ("Find in PDF...", "Ctrl+Shift+F", self.find_pdf),
@@ -1013,26 +1190,34 @@ class Window(QMainWindow):
                     ("Toggle Sidebar", "Ctrl+Shift+L", self.toggle_side),
                     ("Refresh project", "F5", self.refresh),
                     ("Link scrolling", "", self.toggle_link),
+                    ("Zoom In (⌘+)", "Ctrl++", lambda: self.zoom(1.18)),
+                    ("Zoom Out (⌘-)", "Ctrl+-", lambda: self.zoom(0.85)),
+                    ("Fit Width", "Ctrl+0", lambda: self.zoom(0)),
+                    ("Editorial Studio", "", self.show_studio),
                     ("Toggle Fold at Cursor", "Ctrl+Alt+[", self.fold),
                     ("Language", "", self.languages),
                 ],
             ),
         ]:
-            menu = self.menuBar().addMenu(tr(title))
+            menu = self.menu.addMenu(tr(title))
             for key, shortcut, fn in items:
                 act = menu.addAction(tr(key))
                 act.triggered.connect(lambda _, fn=fn: fn())
                 if shortcut:
                     act.setShortcut(QKeySequence(shortcut))
-        self.files_head.setText(tr("FILES"))
-        self.outline_head.setText(tr("OUTLINE"))
-        for b, k in zip(self.tools, ["Review", "History", "References", "Inspector"]):
-            b.setText(tr(k))
-        self.build_btn.setText(("■  " + tr("Stop")) if self.stop else ("▶  " + tr("Compile")))
+                    self.addAction(act)
+                    self.menu_actions.append(act)
+        self.bar.compiling(bool(self.stop))
+        self.bar.translate()
+        self.sidebar.translate()
+        self.drawer.translate()
+        self.editors.translate()
+        self.viewer.translate()
+        self.footer.refresh()
         self.globe.setToolTip(tr("Language"))
-        self.format_btn.setText(tr("Format"))
         self.format_btn.setToolTip(tr("One sentence per line in the selection or current file"))
-        self.status.setText(tr("Ready"))
+        if not self.stop:
+            self.status.setText(tr("Ready"))
         self.traymenu = QMenu(self)
         self.traymenu.addAction(tr("Open"), self.restore)
         self.traymenu.addAction(tr("Quit LumenTex"), self.quit)
@@ -1071,7 +1256,17 @@ class Window(QMainWindow):
             app.quit()
 
     def settings(self):
-        d = dialog(self, "Settings...", 560, 300)
+        d = dialog(self, "LumenTex Settings", 680, 530)
+        d.box.addWidget(sheets.title(self, tr("LumenTex Settings")))
+        engine = combo([sheets.ENGINES[k] for k in svc.ENGINES])
+        engine.setCurrentIndex(self.engine.currentIndex())
+        engine.activated.connect(self.engine.setCurrentIndex)
+        theme = combo(list(THEMES))
+        theme.setCurrentText(self.theme.currentText())
+        theme.activated.connect(lambda i: self.pick_theme(theme.itemText(i)))
+        d.box.addWidget(
+            row(QLabel(tr("Default Compiler Engine:")), engine, None, QLabel(tr("Editor Theme:")), theme)
+        )
         for key, title, default in [
             ("wrap", "Soft wrap long lines", True),
             ("auto", "Auto-compile on save and external changes", False),
@@ -1083,21 +1278,24 @@ class Window(QMainWindow):
             d.box.addWidget(cb)
 
         def font():
-            ok, f = QFontDialog.getFont(self.font_choice(), d)
+            current = self.font_choice()
+            current.setPointSizeF(current.pixelSize() * 72 / 96)
+            ok, f = QFontDialog.getFont(current, d)
             if ok:
                 prefs.setValue("font", f.family())
                 prefs.setValue("size", f.pointSize())
+                prefs.setValue("editorPx", round(f.pointSizeF() * 96 / 72))
                 self.paint_theme()
 
-        d.box.addWidget(button(tr("Editor Font:"), font))
-        d.box.addWidget(
-            QLabel(
-                "\n".join(
-                    k + "    " + (shutil.which(k + ".exe") or tr("○ Missing")) for k in svc.ENGINES
-                )
-            )
-        )
-        d.box.addWidget(button(tr("Done"), d.accept))
+        font_btn = button(self.font_choice().family(), font)
+        font_btn.clicked.connect(lambda *_: font_btn.setText(self.font_choice().family()))
+        d.box.addWidget(row(QLabel(tr("Editor Font:")), font_btn, None))
+        d.box.addWidget(sheets.title(self, tr("Detected TeX Toolchain:")))
+        d.box.addWidget(sheets.tool_list(self, svc.ENGINES), 1)
+        done = button(tr("Done"), d.accept)
+        done.setObjectName("primary")
+        done.setFixedSize(85, 28)
+        d.box.addWidget(row(None, done))
         d.exec()
         for e in self.all_editors():
             e.setLineWrapMode(
@@ -1124,13 +1322,15 @@ class Window(QMainWindow):
                 tabs.removeTab(0)
                 item.deleteLater()
         self.pdf = PDF(self)
-        self.viewer.addTab(self.pdf, "PDF")
-        self.viewer.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
+        self.viewer.addTab(self.pdf, tr("Compiled PDF"))
         self.stage = self.pdfpath = None
         self.root = root
         self.ident = svc.project_id(root) + "/"
         prefs.setValue("recent", str(root))
         self.project.setText(root.name)
+        self.project.setToolTip(str(root))
+        self.footer.refresh()
+        self.sidebar.expanded = {self.tree, self.outline}
         self.refresh()
         main = self.roles["MAIN"]
         if main:
@@ -1154,13 +1354,22 @@ class Window(QMainWindow):
                 and (self.root / name).resolve().is_relative_to(self.root)
             ):
                 self.roles[role] = self.root / name
+        expanded = {p for p, node in getattr(self, "nodes", {}).items() if node.isExpanded()}
         self.main.clear()
         self.tree.clear()
         self.nodes = {self.root: self.tree.invisibleRootItem()}
         names = set(
             "\\section \\subsection \\paragraph \\begin \\end \\cite \\ref \\label \\includegraphics \\textbf \\emph \\frac \\sqrt \\equation \\input \\caption".split()
         )
-        for p in paths:
+        display_paths = list(paths)
+        if self.aux_visible:
+            display_paths.extend(svc.walk(self.root, auxiliary=True))
+        display_paths.sort(
+            key=lambda path: tuple(
+                (i == len(path.parts) - 1, p.casefold()) for i, p in enumerate(path.parts)
+            )
+        )
+        for p in display_paths:
             rel = p.relative_to(self.root)
             if p.suffix.lower() == ".tex":
                 self.main.addItem(str(rel), p)
@@ -1175,20 +1384,20 @@ class Window(QMainWindow):
                 if part in self.nodes or not part.is_relative_to(self.root):
                     continue
                 mark = next((k for k, v in self.roles.items() if v == part), "")
-                node = QTreeWidgetItem(
-                    self.nodes[part.parent], [part.name + ("    " + mark if mark else "")]
-                )
+                node = QTreeWidgetItem(self.nodes[part.parent], [part.name])
                 node.setData(0, Qt.UserRole, part)
-                node.setToolTip(0, str(part))
-                if mark:
-                    node.setForeground(
-                        0, QColor({"MAIN": "#f86b78", "REF": "#ca9cff", "FIG": "#52c4ac"}[mark])
-                    )
+                node.setData(0, Qt.UserRole + 1, mark)
+                node.setData(0, Qt.UserRole + 2, part != p)
+                node.setToolTip(0, (mark + " · " if mark else "") + str(part))
                 self.nodes[part] = node
+                if part in expanded:
+                    node.setExpanded(True)
         if self.roles["MAIN"]:
             self.main.setCurrentText(str(self.roles["MAIN"].relative_to(self.root)))
         self.words.setStringList(sorted(names))
-        self.schedule()
+        self.bar.arrange()
+        self.switch_tab()
+        self.layout_side()
 
     def set_main(self, i):
         if self.root and i >= 0:
@@ -1214,7 +1423,13 @@ class Window(QMainWindow):
         menu.exec(self.tree.mapToGlobal(pos))
 
     def tree_click(self, item, *_):
-        self.open(item.data(0, Qt.UserRole))
+        path = item.data(0, Qt.UserRole)
+        if any(path.name.endswith(s) for s in svc.AUX):
+            d = dialog(self, path.name)
+            d.box.addWidget(readonly(path.read_text(encoding="utf8", errors="replace")))
+            d.exec()
+        else:
+            self.open(path)
 
     def jump_role(self, key):
         if not self.roles or not self.roles[key]:
@@ -1222,6 +1437,7 @@ class Window(QMainWindow):
         p = self.roles[key]
         if key == "FIG":
             self.split.setSizes([220, 500, 500])
+            self.section(True)
             self.layout_side()
             if p in self.nodes:
                 self.tree.expandItem(self.nodes[p])
@@ -1230,32 +1446,59 @@ class Window(QMainWindow):
             self.open(p)
 
     def toggle_side(self):
-        self.sidebar.setVisible(not self.sidebar.isVisible())
+        self.sidebar.setVisible(self.sidebar.isHidden())
+        self.layout_side()
 
-    def section(self, files):
-        self.tree.setVisible(files)
-        self.outline.setVisible(not files)
+    def toggle_aux(self):
+        self.aux_visible = not self.aux_visible
+        prefs.setValue("showAux", self.aux_visible)
+        self.sidebar.recolor()
+        self.refresh()
+
+    def section(self, files, *, toggle=False):
+        target = self.tree if files else self.outline
+        if toggle and target in self.sidebar.expanded:
+            self.sidebar.expanded.remove(target)
+        else:
+            self.sidebar.expanded.add(target)
+        self.sidebar.arrange()
+        if not target.isHidden():
+            target.setFocus()
+
+    def position_link(self):
+        self.link.move(self.viewer.mapTo(self.centralWidget(), QPoint(-13, 7)))
+        self.link.raise_()
 
     def layout_side(self, *_):
-        rail = self.sidebar.width() < 110
-        for b in self.rail:
-            b.setVisible(rail)
-        for w in [
-            self.project,
-            self.files_head,
-            self.outline_head,
-            self.tree,
-            self.outline,
-            *self.tools,
-        ]:
-            w.setVisible(not rail)
-        if not rail and self.height() < 700:
-            self.section(True)
+        self.sidebar.arrange()
+        self.position_link()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.initial_split:
+            self.initial_split = False
+            side = min(238, max(192, round(self.width() * 0.17)))
+            half = (self.width() - side - 2) // 2
+            self.split.setSizes([side, half, half])
+        self.layout_side()
+        ui.place_grips(self)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if hasattr(self, "split"):
+        if hasattr(self, "grips"):
             self.layout_side()
+            ui.place_grips(self)
+
+    def switch_tab(self, *_):
+        editor = self.current()
+        self.format_btn.setEnabled(bool(editor and editor.path.suffix.lower() in (".tex", ".ltx")))
+        node = getattr(self, "nodes", {}).get(editor.path) if editor else None
+        if node:
+            self.tree.setCurrentItem(node)
+        else:
+            self.tree.clearSelection()
+        self.cursor_info()
+        self.schedule()
 
     def open(self, path):
         if not path or not path.is_file() or not path.resolve().is_relative_to(self.root):
@@ -1315,9 +1558,7 @@ class Window(QMainWindow):
 
     def new(self):
         if self.root:
-            path, _ = QFileDialog.getSaveFileName(
-                self, tr("Create New File"), str(self.root / "new.tex")
-            )
+            path, _ = QFileDialog.getSaveFileName(self, tr("Create New File"), str(self.root / "new.tex"))
             if path and Path(path).resolve().is_relative_to(self.root):
                 Path(path).touch(exist_ok=False)
                 self.refresh()
@@ -1341,6 +1582,59 @@ class Window(QMainWindow):
                     return report("Close the destination tab before replacing it.")
                 svc.atomic(Path(path), e.toPlainText().encode())
                 self.refresh()
+
+    def export_zip(self):
+        root = self.root
+        if not root:
+            return report("No project open")
+        if self.stop:
+            return report("Finish compiling and resolve open dialogs first.")
+
+        title = tr("Export as ZIP…")
+        dirty = [e for e in self.all_editors() if e.document().isModified()]
+        if dirty:
+            message = tr("Save all changes before exporting?") + "\n" + tr(
+                "Existing PDFs will be included without recompiling."
+            )
+            if QMessageBox.question(
+                self, title, message, QMessageBox.Save | QMessageBox.Cancel, QMessageBox.Save
+            ) != QMessageBox.Save:
+                return
+            try:
+                if not all(e.save() for e in dirty):
+                    return
+            except OSError as error:
+                return report(tr("ZIP export failed.") + "\n" + str(error))
+
+        name, _ = QFileDialog.getSaveFileName(
+            self, title, str(root.parent / (root.name + ".zip")), "ZIP (*.zip)"
+        )
+        if not name:
+            return
+        destination = Path(name)
+        if destination.suffix.casefold() != ".zip":
+            destination = Path(name + ".zip")
+            # The native dialog only checks the name it returned.
+            if destination.exists() and not confirm(self, tr("Replace “%@”?", str(destination))):
+                return
+
+        stop = Event()
+        progress = QProgressDialog(tr("Exporting ZIP…"), tr("Cancel"), 0, 0, self)
+        progress.setWindowTitle(title)
+        progress.setWindowModality(Qt.WindowModal)
+        progress.canceled.connect(stop.set)
+        progress.show()
+
+        def finish(path, error=None):
+            progress.reset()
+            progress.deleteLater()
+            if error is not None:
+                report(tr("ZIP export failed.") + "\n" + tr(error))
+            elif path:
+                self.status.setText(tr("Saved %@", str(path)))
+
+        work = partial(svc.export_zip, root, destination, self.roles.get("MAIN"), stop)
+        worker.run(work, finish, partial(finish, None))
 
     def external(self):
         if not self.isVisible() or self.stop:
@@ -1367,27 +1661,59 @@ class Window(QMainWindow):
 
     def cursor_info(self):
         e = self.current()
-        if e:
-            c = e.textCursor()
-            self.cursor.setText(
-                getattr(self, "count", "")
-                + "   ·   "
-                + tr("Ln %@, Col %@", c.blockNumber() + 1, c.positionInBlock() + 1)
-            )
+        if not e:
+            self.cursor.clear()
+            self.footer.words.clear()
+            return
+        c = e.textCursor()
+        kind = {
+            ".bib": "BibTeX",
+            ".md": "Markdown",
+            ".py": "Python",
+            ".txt": tr("Plain Text"),
+            ".csv": "CSV",
+        }.get(e.path.suffix.lower(), "LaTeX")
+        self.cursor.setText(
+            kind + "  •  " + tr("Ln %@, Col %@", c.blockNumber() + 1, c.positionInBlock() + 1)
+        )
+
+    def selection_count(self):
+        self.count_timer.start(100)
+
+    def update_word_count(self):
+        e = self.current()
+        if not e or not self.roles:
+            return
+        self.count_revision += 1
+        revision = self.count_revision
+        main = self.roles.get("MAIN")
+        selected = e.textCursor().selectedText()
+        buffers = {widget.path: widget.toPlainText() for widget in self.all_editors()}
+        root, path = self.root, e.path
+
+        def done(result):
+            if revision != self.count_revision or self.current() is not e:
+                return
+            words, current, total = result
+            parts = []
+            if selected:
+                parts.append(tr("Selection: %@ words", words))
+            elif path != main and path.suffix.lower() in (".tex", ".ltx"):
+                parts.append(tr("File: %@", current))
+            if main:
+                parts.append(tr("Paper: %@ words", total))
+            elif not parts:
+                parts.append(tr("File: %@", current))
+            self.footer.words.setText("  •  ".join(parts))
+            self.footer.words.setToolTip(self.footer.words.text())
+
+        worker.run(lambda: ui.word_counts(root, main, buffers, path, selected), done)
 
     def outline_update(self):
-        self.outline.clear()
-        if self.current():
-            text = self.current().toPlainText()
-            for i, line in enumerate(text.splitlines()):
-                m = re.match(r"\s*\\((?:sub)*section|chapter|part)\*?\{(.+?)\}", line)
-                if m:
-                    self.outline.addItem("   " * m[1].count("sub") + "•  " + m[2])
-                    self.outline.item(self.outline.count() - 1).setData(Qt.UserRole, i + 1)
-            self.count = tr(
-                "File: %@", len(re.findall(r"\b\w+\b", re.sub(r"\\[A-Za-z]+|%[^\n]*", "", text)))
-            )
-            self.cursor_info()
+        self.outline.rebuild(self.current())
+        self.sidebar.arrange()
+        self.cursor_info()
+        self.selection_count()
 
     def goto(self, n):
         e = self.current()
@@ -1404,34 +1730,15 @@ class Window(QMainWindow):
                 self.goto(line)
 
     def find(self, replace=False):
-        e = self.current()
-        if not e:
-            return
-        d = dialog(self, "Find", 460, 135)
-        q = QLineEdit(e.textCursor().selectedText())
-        sub = QLineEdit()
+        if self.current():
+            self.editors.open_search(replace)
 
-        def next_match():
-            if not e.find(q.text()):
-                e.moveCursor(QTextCursor.Start)
-                e.find(q.text())
-
-        def swap(all_matches=False):
-            if not q.text():
-                return
-            c = e.textCursor()
-            if all_matches:
-                text = e.toPlainText().replace(q.text(), sub.text())
-                c.select(QTextCursor.Document)
-                c.insertText(text)
-            elif c.selectedText() == q.text():
-                c.insertText(sub.text())
-            next_match()
-
-        d.box.addWidget(row(q, button(tr("Find Next"), next_match)))
-        if replace:
-            d.box.addWidget(row(sub, button(tr("Replace"), swap), button(tr("All"), lambda: swap(True))))
-        d.exec()
+    def toggle_log(self, force=None):
+        show = self.drawer.isHidden() if force is None else force
+        self.drawer.setVisible(show)
+        if show:
+            self.drawer.refresh()
+            self.middle.setSizes([max(150, self.middle.height() - 210), 210])
 
     def format_source(self):
         editor = self.current()
@@ -1442,10 +1749,13 @@ class Window(QMainWindow):
         left, right = cursor.selectionStart(), cursor.selectionEnd()
         # Qt offsets are UTF-16, Python regex offsets count code points.
         from bisect import bisect_left
+
         offsets = [0]
         for c in text:
-            offsets.append(offsets[-1] + (2 if ord(c) > 0xffff else 1))
-        scope = (bisect_left(offsets, left), bisect_left(offsets, right)) if left != right else (0, len(text))
+            offsets.append(offsets[-1] + (2 if ord(c) > 0xFFFF else 1))
+        scope = (
+            (bisect_left(offsets, left), bisect_left(offsets, right)) if left != right else (0, len(text))
+        )
         edits = formatting.edits(text, *scope)
         if not edits:
             self.status.setText(tr("No sentence breaks added"))
@@ -1459,9 +1769,11 @@ class Window(QMainWindow):
         cursor.endEditBlock()
         if left != right:
             cursor.setPosition(left)
-            cursor.setPosition(right + sum(len(v) - (b-a) for a, b, v in changes), QTextCursor.KeepAnchor)
+            cursor.setPosition(
+                right + sum(len(v) - (b - a) for a, b, v in changes), QTextCursor.KeepAnchor
+            )
         else:
-            cursor.setPosition(left + sum(len(v) - (min(b, left)-a) for a, b, v in changes if a < left))
+            cursor.setPosition(left + sum(len(v) - (min(b, left) - a) for a, b, v in changes if a < left))
         editor.setTextCursor(cursor)
         editor.setFocus()
         self.status.setText(tr("Line breaks added: %@", len(changes)))
@@ -1490,23 +1802,18 @@ class Window(QMainWindow):
 
     def snippets(self):
         if self.current():
-            entries = [
-                r"\alpha",
-                r"\beta",
-                r"\gamma",
-                r"\sum_{i=1}^n",
-                r"\frac{}{}",
-                r"\sqrt{}",
-                "\\begin{equation}\n\n\\end{equation}",
-                "\\begin{figure}\n\\centering\n\\includegraphics[width=\\linewidth]{}\n\\caption{}\n\\end{figure}",
-                "\\begin{table}\n\\begin{tabular}{ll}\nA & B \\\\\n\\end{tabular}\n\\end{table}",
-            ]
-            val, ok = QInputDialog.getItem(self, tr("Insert"), tr("Snippets"), entries, 0, False)
-            if ok:
-                self.current().insertPlainText(val)
+            ui.snippets(self)
 
     def changeEvent(self, event):
-        if event.type() == QEvent.ActivationChange and not self.isActiveWindow() and hasattr(self, "hover_timer"):
+        if event.type() in (QEvent.ActivationChange, QEvent.WindowStateChange) and hasattr(self, "grips"):
+            ui.place_grips(self)
+            for b in self.bar.lights:
+                b.update()
+        if (
+            event.type() == QEvent.ActivationChange
+            and not self.isActiveWindow()
+            and hasattr(self, "hover_timer")
+        ):
             self.hide_equation()
         super().changeEvent(event)
 
@@ -1514,20 +1821,24 @@ class Window(QMainWindow):
     def ref_at(cursor):
         block = cursor.block()
         text = block.text()
-        pos = len(text.encode("utf-16-le")[:2*cursor.positionInBlock()].decode("utf-16-le", "ignore"))
+        pos = len(text.encode("utf-16-le")[: 2 * cursor.positionInBlock()].decode("utf-16-le", "ignore"))
         match = references.locate(text, pos)
         if not match:
             return None
         key, start, end = match
         offset = block.position()
-        return (key, offset + len(text[:start].encode("utf-16-le")) // 2,
-                offset + len(text[:end].encode("utf-16-le")) // 2)
+        return (
+            key,
+            offset + len(text[:start].encode("utf-16-le")) // 2,
+            offset + len(text[:end].encode("utf-16-le")) // 2,
+        )
 
     def move_preview(self, editor, point):
         if editor is not self.current():
             return
         if self.math_tip.isVisible() and self.math_tip.geometry().adjusted(-3, -4, 3, 4).contains(
-                editor.viewport().mapTo(self, point)):
+            editor.viewport().mapTo(self, point)
+        ):
             self.hover_timer.stop()
             self.dismiss_timer.stop()
             self.pending_ref = None
@@ -1581,8 +1892,11 @@ class Window(QMainWindow):
             self.preview_key = key
             self.preview_range = ref[1:]
         elif found:
-            self.preview_range = ((cursor.selectionStart(), cursor.selectionEnd()) if selection else
-                                  tuple(len(active[:n].encode("utf-16-le")) // 2 for n in found[1:]))
+            self.preview_range = (
+                (cursor.selectionStart(), cursor.selectionEnd())
+                if selection
+                else tuple(len(active[:n].encode("utf-16-le")) // 2 for n in found[1:])
+            )
         else:
             if point is None:
                 self.status.setText(tr("Select an equation or place the cursor inside it."))
@@ -1593,7 +1907,9 @@ class Window(QMainWindow):
         dark = self.theme.currentText() not in ("Apple White", "Nature Light", "Solarized", "Latte")
         tip = self.math_tip
         bg = "#2b2b2b" if dark else "#ffffff"
-        tip.setStyleSheet(f"background: {bg}; border: 1px solid #868996; border-radius: 8px; padding: 3px")
+        tip.setStyleSheet(
+            f"background: {bg}; border: 1px solid #868996; border-radius: 8px; padding: 3px"
+        )
         anchor = e.cursorRect(cursor)
 
         def show():
@@ -1611,15 +1927,23 @@ class Window(QMainWindow):
 
         def work():
             if key:
-                kind, item, location, sources = references.resolve(key, root, main or e_path, e_path, buffers)
+                kind, item, location, sources = references.resolve(
+                    key, root, main or e_path, e_path, buffers
+                )
                 if kind == "message":
                     return "text", tr(item, location), ""
                 if kind == "source":
                     return "text", location + "\n" + item, ""
                 if kind == "figure":
-                    return ("figure_pdf" if item.suffix.lower()==".pdf" else "image"), item.read_bytes(), location
+                    return (
+                        ("figure_pdf" if item.suffix.lower() == ".pdf" else "image"),
+                        item.read_bytes(),
+                        location,
+                    )
                 try:
-                    doc = equations.document((item, kind == "equation"), sources, dark, table=kind=="table")
+                    doc = equations.document(
+                        (item, kind == "equation"), sources, dark, table=kind == "table"
+                    )
                     return "pdf", equations.render(doc), location
                 except Exception:
                     return "text", location + "\n" + item[:320], ""
@@ -1648,7 +1972,9 @@ class Window(QMainWindow):
                         return failure(location)
                     max_w = max(40, min(500, e.viewport().width() - 32))
                     max_h = max(40, min(260, e.viewport().height() // 2 - 52))
-                    pixmap = QPixmap.fromImage(image.scaled(2*max_w, 2*max_h, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                    pixmap = QPixmap.fromImage(
+                        image.scaled(2 * max_w, 2 * max_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                    )
                     pixmap.setDevicePixelRatio(2)
                     tip.setPixmap(pixmap)
                     show()
@@ -1684,7 +2010,9 @@ class Window(QMainWindow):
 
     def link_style(self):
         self.link.setToolTip(tr("Unlink scrolling" if self.linked else "Link scrolling"))
-        self.link.setStyleSheet("color:#4a9dff;border:1px solid #4293ff" if self.linked else "")
+        self.link.glyph = "link" if self.linked else "linkPlus"
+        self.link.recolor(self.t, "#268aff" if self.linked else self.t.muted)
+        self.link.setStyleSheet("border:1px solid #268aff" if self.linked else "")
 
     def follow(self, origin):
         if (
@@ -1703,6 +2031,7 @@ class Window(QMainWindow):
             self.guard = True
             b.setValue(round(b.maximum() * a.value() / a.maximum()))
             self.guard = False
+            self.link.recolor(self.t, "#ffffff")
             self.link.setStyleSheet("background:#1676ed;color:white")
             self.blue.start(430)
 
@@ -1712,27 +2041,21 @@ class Window(QMainWindow):
         self.back_btn.setToolTip(tip)
         self.back_btn.setAccessibleName(tip)
         self.back_btn.setEnabled(bool(pdf and pdf.history))
+        self.viewer.update_controls()
         if pdf:
             pdf.inline_back.setToolTip(tip)
             pdf.inline_back.setAccessibleName(tip)
 
     def page(self, delta):
         pdf = self.viewer.currentWidget()
-        pdf.go(min(pdf.visible or {0}) + delta)
+        pdf.go(pdf.page_index() + delta)
 
     def zoom(self, scale):
         self.viewer.currentWidget().zoom(scale)
 
     def find_pdf(self):
-        pdf = self.viewer.currentWidget()
-        if pdf.document:
-            text, ok = QInputDialog.getText(self, tr("Find in PDF..."), tr("Find"))
-            if ok and text:
-                for i in range(len(pdf.document)):
-                    if text.casefold() in pdf.document[i].get_textpage().get_text_bounded().casefold():
-                        pdf.go(i)
-                        return
-                report("No matches")
+        if self.viewer.currentWidget().document:
+            self.viewer.open_search()
 
     def sync(self, reverse=None):
         exe = shutil.which("synctex.exe")
@@ -1752,6 +2075,7 @@ class Window(QMainWindow):
         result = subprocess.run(
             [exe, *params],
             cwd=self.pdfpath.parent,
+            env=svc.tex_environment(),
             stdout=subprocess.PIPE,
             timeout=6,
             creationflags=svc.NO_WINDOW,
@@ -1786,20 +2110,21 @@ class Window(QMainWindow):
         root = self.root
         engine = self.engine.currentText()
         self.log.clear()
-        self.build_btn.setText("■  " + tr("Stop"))
+        self.drawer.clear()
+        self.bar.compiling(True)
         self.status.setText(tr("Compiling with %@...", engine))
 
         def finish(result):
             self.stop = None
-            self.build_btn.setText("▶  " + tr("Compile"))
+            self.bar.compiling(False)
             if isinstance(result, str):
                 self.status.setText(tr(result))
                 self.log.appendPlainText(result)
-                self.log.show()
-                self.middle.setSizes([540, 200])
+                self.toggle_log(True)
                 return
             stage, pdf = result
             self.status.setText("✓ " + tr("Ready"))
+            self.drawer.refresh()
             if overrides:
                 self.show_preview(pdf)
                 return
@@ -1809,6 +2134,8 @@ class Window(QMainWindow):
             self.pdf.load(main.with_suffix(".pdf"))
             self.viewer.setCurrentIndex(0)
             self.viewer.setTabText(0, pdf.name)
+            if main.with_suffix(".pdf") not in self.nodes:
+                self.refresh()
             if prefs.value(self.ident + "history", False, bool):
                 worker.run(lambda: svc.snapshot(root, "Build"), lambda _: None)
 
@@ -1933,28 +2260,12 @@ class Window(QMainWindow):
             return
         d = dialog(self, "Review", 920, 660)
         text = svc.diff(self.root, revision)
-        box = readonly(text or tr("All saved changes reviewed"))
-        numeric = QCheckBox(tr("Numbers only"))
-        numeric.toggled.connect(
-            lambda yes: box.setPlainText(
-                "\n".join(
-                    s
-                    for s in text.splitlines()
-                    if s.startswith(("+++", "---")) or re.search(r"^[+-].*\d", s)
-                )
-                if yes
-                else text
-            )
-        )
 
         def accept():
             prefs.setValue(self.ident + "base", svc.snapshot(self.root, "Review").name)
             d.accept()
 
-        d.box.addWidget(
-            row(numeric, None, button(tr("Accept all"), accept), button(tr("History"), self.history))
-        )
-        d.box.addWidget(box)
+        sheets.review(d, text, accept)
         d.exec()
 
     def history(self):
@@ -1962,21 +2273,21 @@ class Window(QMainWindow):
             return
         versions = self.versions_saved()
         d = dialog(self, "History", 850, 600)
-        picker = QComboBox()
+        picker = sheets.listing(d)
         for path in versions:
             with zipfile.ZipFile(path) as z:
-                picker.addItem(path.stem[:15] + "   " + z.comment.decode("utf8", "replace"))
+                picker.addItem(z.comment.decode("utf8", "replace") + "\n" + path.stem[:15])
         files = QComboBox()
         contents = readonly()
 
         def show(*_):
             if files.currentText():
-                with zipfile.ZipFile(versions[picker.currentIndex()]) as z:
+                with zipfile.ZipFile(versions[picker.currentRow()]) as z:
                     contents.setPlainText(z.read(files.currentText()).decode("utf-8-sig", "replace"))
 
         def refresh(*_):
             files.clear()
-            with zipfile.ZipFile(versions[picker.currentIndex()]) as z:
+            with zipfile.ZipFile(versions[picker.currentRow()]) as z:
                 files.addItems([n for n in z.namelist() if Path(n).suffix.lower() in svc.SOURCES])
             show()
 
@@ -1985,29 +2296,25 @@ class Window(QMainWindow):
             path = (self.root / name).resolve()
             if not name or not path.is_relative_to(self.root):
                 return
-            if confirm(d, tr("Restore %@ files from “%@”?", 1, picker.currentText()) + "\n" + name):
+            if confirm(
+                d, tr("Restore %@ files from “%@”?", 1, picker.currentItem().text()) + "\n" + name
+            ):
                 svc.snapshot(self.root, "Before restore")
                 path.parent.mkdir(exist_ok=True, parents=True)
-                with zipfile.ZipFile(versions[picker.currentIndex()]) as z:
+                with zipfile.ZipFile(versions[picker.currentRow()]) as z:
                     svc.atomic(path, z.read(name))
                 self.external()
                 self.refresh()
                 d.accept()
 
-        def milestone():
-            title, ok = QInputDialog.getText(d, tr("Milestone…"), tr("Name this milestone"))
-            if title and ok:
-                svc.snapshot(self.root, title)
-                d.accept()
-
-        picker.currentIndexChanged.connect(refresh)
+        picker.currentRowChanged.connect(refresh)
         files.currentIndexChanged.connect(show)
-        d.box.addWidget(row(picker, files, None, button(tr("Milestone…"), milestone)))
-        d.box.addWidget(contents)
-        d.box.addWidget(
-            row(button(tr("PDF comparison"), self.compare), None, button(tr("Restore file…"), restore))
-        )
-        refresh()
+        right = sheets.columns(d, picker)
+        right.addWidget(sheets.title(self, tr("History")))
+        right.addWidget(files)
+        right.addWidget(contents, 1)
+        right.addWidget(row(None, button(tr("Restore file…"), restore)))
+        picker.setCurrentRow(0)
         d.exec()
 
     def compare(self):
@@ -2023,7 +2330,7 @@ class Window(QMainWindow):
             return report("Two PDF versions needed")
         import tempfile
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(prefix="LumenTex-compare-", dir=svc.data_dir("temp")) as tmp:
             d = dialog(self, "PDF comparison", 1120, 760)
             picks = [combo([p.stem for p in revisions]) for _ in range(2)]
             picks[0].setCurrentIndex(1)
@@ -2058,8 +2365,9 @@ class Window(QMainWindow):
 
             for c in picks:
                 c.currentIndexChanged.connect(load)
-            d.box.addWidget(row(*picks, None, count, button(tr("Next change"), jump)))
-            d.box.addWidget(split)
+            d.box.addWidget(row(*picks))
+            d.box.addWidget(row(count, None, button(tr("Next change"), jump)))
+            d.box.addWidget(split, 1)
             load()
             d.exec()
 
@@ -2084,35 +2392,75 @@ class Window(QMainWindow):
         d = dialog(self, "References", 850, 620)
         query = QLineEdit()
         query.setPlaceholderText(tr("Search"))
-        keys = QListWidget()
+        keys = sheets.listing(d)
         details = readonly()
+        name = sheets.title(self, "")
+        info = ui.Elide()
+        details.setStyleSheet(f"background:{self.t.bg};border:0;padding:0")
+        meta = []
+        for key, path, entry in refs:
+
+            def field(key):
+                m = re.search(r"(?i)\b" + key + r'\s*=\s*[{"](.+?)[}"]', entry)
+                return m[1] if m else ""
+
+            meta.append(
+                (field("title") or key, "  ·  ".join(filter(None, [field("author"), field("year")])))
+            )
 
         def filter_rows(*_):
             keys.clear()
-            for k, p, t in refs:
+            for idx, (k, p, t) in enumerate(refs):
                 if query.text().casefold() in t.casefold():
-                    keys.addItem(k)
-                    keys.item(keys.count() - 1).setData(Qt.UserRole, t)
+                    keys.addItem(k + "\n" + meta[idx][0][:35])
+                    item = keys.item(keys.count() - 1)
+                    item.setData(Qt.UserRole, idx)
+                    item.setToolTip(meta[idx][0])
+            if keys.count():
+                keys.setCurrentRow(0)
+            else:
+                name.setText(tr("No matching references"))
+                info.clear()
+                details.clear()
 
-        def show(item):
-            key = item.text()
+        def selected():
+            return refs[keys.currentItem().data(Qt.UserRole)][0]
+
+        def show(item, *_):
+            if not item:
+                return
+            idx = item.data(Qt.UserRole)
+            key, file, entry = refs[idx]
+            name.setText(meta[idx][0])
+            name.setToolTip(meta[idx][0])
+            info.setText(meta[idx][1])
             uses = [
-                f"{p.name}:{i}  {line}"
+                f"{p.name}  ·  L{i}\n{line}"
                 for p, s in sources.items()
                 if p.suffix == ".tex"
                 for i, line in enumerate(s.splitlines(), 1)
                 if key in line and "cite" in line
             ]
-            details.setPlainText(item.data(Qt.UserRole) + "\n" + "\n".join(uses))
+            details.setPlainText(
+                tr("Definitions")
+                + "\n\n"
+                + file.name
+                + "\n"
+                + entry.strip()
+                + "\n\n"
+                + tr("References")
+                + f" ({len(uses)})\n\n"
+                + "\n\n".join(uses)
+            )
 
         def copy():
             if keys.currentItem():
-                app.clipboard().setText("\\cite{" + keys.currentItem().text() + "}")
+                app.clipboard().setText("\\cite{" + selected() + "}")
 
         def rename():
             if not keys.currentItem():
                 return
-            key = keys.currentItem().text()
+            key = selected()
             new, ok = QInputDialog.getText(d, tr("Rename key…"), key)
             if (
                 not ok
@@ -2164,13 +2512,15 @@ class Window(QMainWindow):
                 self.apply(p, sources[p], sources[p] + "\n" + entry + "\n")
                 d.accept()
 
-        keys.itemClicked.connect(show)
+        keys.currentItemChanged.connect(show)
         query.textChanged.connect(filter_rows)
         filter_rows()
         d.box.addWidget(row(query, button(tr("Import DOI…"), lookup)))
-        d.box.addWidget(keys)
-        d.box.addWidget(details)
-        d.box.addWidget(row(button(tr("Rename key…"), rename), button(tr("Copy citation"), copy)))
+        right = sheets.columns(d, keys)
+        right.addWidget(name)
+        right.addWidget(info)
+        right.addWidget(row(button(tr("Copy citation"), copy), button(tr("Rename key…"), rename), None))
+        right.addWidget(details, 1)
         d.exec()
 
     def inspect(self):
@@ -2216,10 +2566,7 @@ class Window(QMainWindow):
                     f"PDF {i + 1}  {page.get_size()} pt  ·  {page.get_textpage().count_chars()} chars"
                 )
         d = dialog(self, "Inspector")
-        tabs = QTabWidget()
-        for label, values in [("Checks", results), ("Numbers", numbers), ("PDF", pages)]:
-            tabs.addTab(readonly("\n".join(values)), tr(label) + f" ({len(values)})")
-        d.box.addWidget(tabs)
+        sheets.inspector(d, [("Checks", results), ("Numbers", numbers), ("PDF", pages)])
         d.exec()
 
     def apply(self, path, original, new):
@@ -2230,12 +2577,12 @@ class Window(QMainWindow):
             return True
         # Preserve attributes outside the revision. Qt positions are UTF-16 offsets.
         prefix = os.path.commonprefix((original, new))
-        tail = os.path.commonprefix((original[len(prefix):][::-1], new[len(prefix):][::-1]))
+        tail = os.path.commonprefix((original[len(prefix) :][::-1], new[len(prefix) :][::-1]))
         end = len(original) - len(tail)
         c = e.textCursor()
         c.setPosition(len(prefix.encode("utf-16-le")) // 2)
         c.setPosition(len(original[:end].encode("utf-16-le")) // 2, QTextCursor.KeepAnchor)
-        c.insertText(new[len(prefix):len(new) - len(tail)])
+        c.insertText(new[len(prefix) : len(new) - len(tail)])
         e.highlighter.rehighlight()
         return True
 
@@ -2243,9 +2590,8 @@ class Window(QMainWindow):
         e = self.current()
         if not e:
             return report("Open a TeX source first.")
-        from difflib import unified_diff
-
-        d = dialog(self, "Ask Codex…", 740, 690)
+        d = dialog(self, "Ask Codex…", 548, 685)
+        d.setWindowTitle("Codex  ·  " + self.root.name)
         mode = combo([tr("Continue"), tr("Branch")])
         conv = QComboBox()
         conv.setEditable(True)
@@ -2262,7 +2608,7 @@ class Window(QMainWindow):
         instruction.setMaximumHeight(90)
         reply = readonly()
         changes = QListWidget()
-        detail = readonly()
+        detail = sheets.proposal(self)
         proposals = []
         source = {}
         active = []
@@ -2275,13 +2621,24 @@ class Window(QMainWindow):
         def show_levels(models):
             if stopped.is_set():
                 return
-            levels = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high",
-                      "max": "Max", "ultra": "Ultra", "persistent": "Persistent", "minimal": "Minimal"}
+            levels = {
+                "low": "Low",
+                "medium": "Medium",
+                "high": "High",
+                "xhigh": "Extra high",
+                "max": "Max",
+                "ultra": "Ultra",
+                "persistent": "Persistent",
+                "minimal": "Minimal",
+            }
             for level in svc.effort_options(models):
                 effort.addItem(tr(levels.get(level, level)), level)
 
-        worker.run(lambda: svc.codex("", False, None, stopped, lambda _: None, active, levels_only=True),
-                   show_levels, lambda _: None)
+        worker.run(
+            lambda: svc.codex("", False, None, stopped, lambda _: None, active, levels_only=True),
+            show_levels,
+            lambda _: None,
+        )
 
         def cancel():
             stopped.set()
@@ -2334,6 +2691,8 @@ class Window(QMainWindow):
 
         def render():
             changes.clear()
+            for item in (changes, detail, actions):
+                item.setVisible(bool(proposals))
             for path, before, after in proposals:
                 changes.addItem(path.name + "  ·  " + before[:58])
             if proposals:
@@ -2344,7 +2703,7 @@ class Window(QMainWindow):
         def show(i):
             if 0 <= i < len(proposals):
                 _, a, b = proposals[i]
-                detail.setPlainText("\n".join(unified_diff(a.splitlines(), b.splitlines(), lineterm="")))
+                sheets.paint_diff(detail.before, detail.after, a, b)
 
         def send(force_branch=False):
             if not go.isEnabled() or stopped.is_set():
@@ -2363,12 +2722,8 @@ class Window(QMainWindow):
                 return
             submitted = self.sources()
             names = {p.relative_to(self.root).as_posix(): p for p in selected}
-            prompt = (
-                "Answer the request without tools. Suggest only literal unique replacements within the supplied sources. "
-                "Preserve LaTeX. Return no edits for questions.\n"
-                + instruction.toPlainText()
-                + "\n"
-                + json.dumps({n: selected[p] for n, p in names.items()}, ensure_ascii=False)
+            prompt = "Answer the request without tools. Suggest only literal unique replacements within the supplied sources. " "Preserve LaTeX. Return no edits for questions.\n" + instruction.toPlainText() + "\n" + json.dumps(
+                {n: selected[p] for n, p in names.items()}, ensure_ascii=False
             )
             tid = (
                 conv.currentData()
@@ -2429,8 +2784,13 @@ class Window(QMainWindow):
                 worker.completed.emit(lambda: None if stopped.is_set() else reply.setPlainText(text))
 
             selected_effort = effort.currentData()
-            worker.run(lambda: svc.codex(tid, branch, prompt, stopped, emit, active,
-                                         session=session, effort=selected_effort), done, error)
+            worker.run(
+                lambda: svc.codex(
+                    tid, branch, prompt, stopped, emit, active, session=session, effort=selected_effort
+                ),
+                done,
+                error,
+            )
 
         def accept(yes, all_items=False):
             for i in reversed(range(len(proposals))) if all_items else [changes.currentRow()]:
@@ -2467,23 +2827,25 @@ class Window(QMainWindow):
         conv.currentTextChanged.connect(clear_conflict)
         mode.currentIndexChanged.connect(clear_conflict)
         changes.currentRowChanged.connect(show)
-        d.box.addWidget(row(mode, conv, button(tr("Search"), sessions), scope))
-        d.box.addWidget(
-            row(
-                button(
-                    tr("Source for this request"),
-                    lambda: reply.setPlainText("\n".join(capture().values())),
-                ),
-                None,
-                QLabel(tr("Reasoning")),
-                effort,
-                button(tr("Stop"), d.reject),
-                branch_now,
-                go,
-            )
+        conv.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        mode.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        reload = ui.Tool("refresh", sessions)
+        reload.setToolTip(tr("Search"))
+        reload.recolor(self.t)
+        d.box.addWidget(row(mode, conv, reload))
+        path = ui.Elide(e.path.name)
+        path.setToolTip(str(e.path))
+        path.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        preview_source = button(
+            tr("Source for this request"), lambda: reply.setPlainText("\n".join(capture().values()))
         )
-        for w in (instruction, reply, changes, detail):
-            d.box.addWidget(w)
+        d.box.addWidget(row(scope, path, preview_source))
+        reply.setStyleSheet(f"font:14px '{self.ui_face}';background:{self.t.bar};padding:6px;border:0")
+        instruction.setStyleSheet(f"font:14px '{self.ui_face}';background:{self.t.control};padding:9px")
+        d.box.addWidget(reply, 2)
+        changes.setMaximumHeight(64)
+        d.box.addWidget(changes)
+        d.box.addWidget(detail, 2)
         actions = row(
             button(tr("Preview PDF"), preview),
             None,
@@ -2492,6 +2854,17 @@ class Window(QMainWindow):
             button(tr("Accept all"), lambda: accept(True, True)),
         )
         d.box.addWidget(actions)
+        render()
+        d.box.addWidget(row(QLabel(tr("Reasoning")), effort, None, branch_now))
+        d.box.addWidget(instruction)
+        instruction.setFocus()
+        hint = ui.Elide(tr("Only accepted edits enter your editor."))
+        hint.setStyleSheet(f"font-size:11px;color:{self.t.muted}")
+        hint.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        go.setFixedHeight(28)
+        go.setMinimumWidth(78)
+        go.setObjectName("primary")
+        d.box.addWidget(row(hint, button(tr("Stop"), d.reject), go))
         d.exec()
         cancel()
 
@@ -2499,7 +2872,6 @@ class Window(QMainWindow):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-    svc.DATA.mkdir(parents=True, exist_ok=True)
     worker = Bridge()
     app.setStyle("Fusion")
     for font_path in BASE.glob("XCharter-*.otf"):
@@ -2515,4 +2887,6 @@ if __name__ == "__main__":
     sys.excepthook = lambda t, val, tb: report(str(val))
     window = Window()
     window.show()
+    if os.name == "nt":
+        sys.exit(instance.run(app, window, worker))
     sys.exit(app.exec())
