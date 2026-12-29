@@ -17,7 +17,7 @@ import urllib.request
 import uuid
 import zipfile
 
-VERSION = "3.0.1"
+VERSION = "3.0.2"
 BASE = Path(__file__).resolve().parent
 REPO = "https://github.com/Klawens/LumenTex"
 HOST = "hk.wwszxc.tax"

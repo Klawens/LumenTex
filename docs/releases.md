@@ -11,6 +11,6 @@ Every stable GitHub release includes the latest stable builds for both platforms
 | Release | macOS Apple silicon | Windows x64 |
 | --- | --- | --- |
 | v3.0.1 | LumenTex-3.0.0-macOS-arm64.zip | LumenTex-3.0.1-Windows-x64.zip |
-| v3.0.2 | LumenTex-3.0.2-macOS-arm64.zip | LumenTex-3.0.1-Windows-x64.zip |
+| v3.0.2 | LumenTex-3.0.2-macOS-arm64.zip | LumenTex-3.0.2-Windows-x64.zip |
 
-The Mac 3.0.2 and Windows 3.0.1 updaters inspect the 30 most recent releases. They match the platform, numeric tag and download URL. A copied ZIP on a newer tag does not trigger a cross-platform update. The original package remains discoverable on its own tag.
+Starting with macOS 3.0.2 and Windows 3.0.1, the updaters inspect the 30 most recent releases. They match the platform, numeric tag and download URL. A copied ZIP on a newer tag does not trigger a cross-platform update. The original package remains discoverable on its own tag.

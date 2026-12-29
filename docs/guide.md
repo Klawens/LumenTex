@@ -2,15 +2,15 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
-## macOS 3.0.2
+## macOS and Windows 3.0.2
 
 Click the online total to see the Mac and Windows counts and version breakdown. Earlier clients with no identifiable platform appear under **Unknown platform**. Turn off sharing from this menu. New installations default to English. Choose another language using the globe.
 
-On macOS 3.0.2 and Windows 3.0.1, update checks look for the newest compatible stable package among the 30 most recent releases. On Mac, **Release Notes** opens that release on GitHub without downloading it.
+On macOS and Windows 3.0.2, update checks look for the newest compatible stable package among the 30 most recent releases. **Release Notes** opens that release on GitHub without downloading it.
 
 ### Feature requests
 
-Click the lightbulb beside the online count. On Mac choose **Submit a feature request** or **Report a bug** and select the affected platform. The platform can differ from your own. Windows 3.0.1 still uses the earlier feature request form. Pending items have a gray dot. Completed items show a green dot and release version.
+Click the lightbulb beside the online count. Choose **Submit a feature request** or **Report a bug** and select the affected platform. The platform can differ from your own. Pending items have a gray dot. Completed items show a green dot and release version.
 
 Enter up to 300 characters and press Return to review. Cancel keeps the draft. Confirmation sends the text, selected platform and type when available, and a random retry identifier to the public board. You cannot edit or retract your message. Leave out paper content and personal information. If a response is lost, retry with the same draft and selections before quitting. The online-count preference is independent.
 
@@ -60,7 +60,7 @@ The packaged Mac application now uses the same pinned HTTPS connection as the de
 
 - Choose a language with the globe in the lower left. Switching the interface leaves source, TeX output and Codex messages intact. Some technical messages remain in English.
 - Use the link near the editor/PDF divider to scroll both panes by percentage. Blue indicates active following. A multi-file document, float or long equation can shift content considerably. Use SyncTeX for source positions.
-- The green display counts **active application sessions**, including multiple launches by one person. Click for a version breakdown or turn off sharing. A random per-launch ID, version and (on Mac since 3.0.2) platform go to the presence endpoint over pinned TLS every 30 seconds. Entries expire after 90 seconds. The service holds counts in memory and stores no documents, device IDs, addresses or account names. Network connections inherently expose an address to the transport provider. Offline status is shown in gray. Earlier builds do not report.
+- The green display counts **active application sessions**, including multiple launches by one person. Click for a version breakdown or turn off sharing. A random per-launch ID, version and (since 3.0.2) platform go to the presence endpoint over pinned TLS every 30 seconds. Entries expire after 90 seconds. The service holds counts in memory and stores no documents, device IDs, addresses or account names. Network connections inherently expose an address to the transport provider. Offline status is shown in gray. Earlier builds do not report.
 - GitHub Releases is checked at launch and hourly. The app menu allows a manual check. Confirm before downloading. macOS verifies the release checksum, bundle ID, version, architecture and signature before offering a restart. The ad hoc signature does not establish a developer identity. If the bundle cannot be replaced, use the release page. Save edits and finish active tasks first.
 - Closing the main window prompts for unsaved changes. Reopen from the Dock or use **Quit** or ⌘Q to exit. Settings also offers quit on close.
 
@@ -68,7 +68,7 @@ The packaged Mac application now uses the same pinned HTTPS connection as the de
 
 Extract the entire archive. Run **LumenTex.exe** with its runtime folder alongside it. Install a TeX distribution and put the engines and SyncTeX on PATH. Use a dedicated project copy and compile only trusted sources. Ctrl+O opens a folder, Ctrl+B builds, Ctrl+J navigates to PDF, and Ctrl+K opens Codex. Use the notification area icon to reopen or quit. The optional Codex integration needs a signed-in executable. A whole-paper send asks for confirmation.
 
-Windows 3.0.1 is the stable Qt/PDFium edition. See the [Windows guide](../windows/README.md) for portable storage, single-instance behavior and ZIP export. It uses file-level snapshot restore, unified changes, simpler completion, current-file word count and basic PDF page inspection. Mac-specific spell checking, full resource inspection, per-hunk history rejection, and built-in SyncTeX are not available there. Updates download a verified ZIP to extract manually. The macOS instructions below describe the original native app.
+Windows 3.0.2 is the stable Qt/PDFium edition. See the [Windows guide](../windows/README.md) for portable storage, single-instance behavior and ZIP export. It uses file-level snapshot restore, unified changes, simpler completion, current-file word count and basic PDF page inspection. Mac-specific spell checking, full resource inspection, per-hunk history rejection, and built-in SyncTeX are not available there. Starting in 3.0.2, choose **Install and restart** after downloading an update. The installer backs up the old program and preserves `data/`. Users upgrading from 3.0.1 must extract the ZIP manually. The macOS instructions below describe the original native app.
 
 ## Editing long manuscripts
 

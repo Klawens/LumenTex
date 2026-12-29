@@ -4,8 +4,8 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>A LaTeX editor for writing, reviewing and preparing research papers.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-macOS-arm64.zip"><strong>Download for Apple silicon · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.1/LumenTex-3.0.1-Windows-x64.zip"><strong>Windows x64 3.0.1 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-macOS-arm64.zip"><strong>macOS · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-Windows-x64.zip"><strong>Windows x64 · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.2">What's new in 3.0.2</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
@@ -21,15 +21,16 @@ Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to it
 
 Each [stable release](https://github.com/Klawens/LumenTex/releases/latest) includes both Mac and Windows downloads. Each platform keeps its version number until its build changes. [Release checklist](docs/releases.md)
 
-## macOS 3.0.2
+## macOS and Windows 3.0.2
 
 - Click the online total to see counts by platform and version. Unidentified sessions are listed separately.
 - Open the lightbulb panel to request a feature or report a bug. Choose the affected platform, Mac or Windows.
 - Open **Release Notes** from an update prompt to read the matching GitHub release. Each platform checks for its own packages.
 - The interface defaults to English and preserves saved language preferences.
 
-## Windows 3.0.1
+### Windows portable edition
 
+- Starting in 3.0.2, download and verify updates in the app, then choose **Install and restart**. The installer backs up the program and preserves `data/`. If upgrading from 3.0.1, extract the ZIP manually.
 - Resize the file tree and outline independently. Press F10 to access the menus.
 - Export a project through **File → Export as ZIP**. Launching again restores the existing window.
 - [Klawens](https://github.com/Klawens) maintains LumenTex with Windows co-maintainer [ZhongWang](https://github.com/zhongwang-boy).

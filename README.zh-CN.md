@@ -4,8 +4,8 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>为科研写作、审阅和投稿准备设计的 LaTeX 编辑器</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-macOS-arm64.zip"><strong>下载 Apple 芯片版 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.1/LumenTex-3.0.1-Windows-x64.zip"><strong>Windows x64 3.0.1 正式版 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-macOS-arm64.zip"><strong>macOS · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-Windows-x64.zip"><strong>Windows x64 · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.2">3.0.2 更新说明</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp; · &nbsp;
   <a href="README.md">English</a>
@@ -21,15 +21,16 @@
 
 每个[正式发布页](https://github.com/Klawens/LumenTex/releases/latest)都提供 Mac 和 Windows 两个安装包。各平台独立编号，未更新的平台沿用上次的安装包和版本号。[发布流程](docs/releases.md)
 
-## macOS 3.0.2
+## macOS 和 Windows 3.0.2
 
 - 点击在线总数，查看 Mac、Windows 及各版本的在线人数。无法识别的平台单独列出。
 - 在灯泡面板选择“提交功能申请”或“汇报 Bug”，再选择 Mac 或 Windows。
 - 更新弹窗中的“更新说明”会打开对应的 GitHub 发布页。Mac 和 Windows 各自检查适用的安装包。
 - 首次启动默认为英文，保留用户已选的语言。
 
-## Windows 3.0.1 正式版
+### Windows 便携版
 
+- 从 3.0.2 起，可在应用内下载更新，校验后选择“安装并重启”。安装程序会备份旧程序，保留 `data/`。从 3.0.1 升级仍需手动解压。
 - Windows 工作区支持调节文件树和大纲的比例，按 F10 可打开菜单。
 - 通过“文件 → 导出为 ZIP”打包项目。重复启动会返回已有窗口。
 - 项目由 [Klawens](https://github.com/Klawens) 与 Windows 版共同维护者 [ZhongWang](https://github.com/zhongwang-boy) 合作维护。
