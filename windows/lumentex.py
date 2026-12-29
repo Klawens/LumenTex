@@ -13,6 +13,7 @@ import zipfile
 import subprocess
 import webbrowser
 import services as svc
+import updater
 import equations
 import formatting
 import references
@@ -126,6 +127,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QVBoxLayout,
     QHBoxLayout,
+    QButtonGroup,
     QMenu,
     QTextEdit,
     QLineEdit,
@@ -196,6 +198,20 @@ catalog.update(
         ],
         "Replace “%@”?": ["Replace “%@”?", "是否替换“%@”？", "「%@」を置き換えますか？", "‘%@’을(를) 바꿀까요?", "„%@“ ersetzen?"],
         "Exporting ZIP…": ["Exporting ZIP…", "正在导出 ZIP…", "ZIP を書き出し中…", "ZIP 내보내는 중…", "ZIP wird exportiert…"],
+        "Downloading and verifying…": [
+            "Downloading and verifying…", "正在下载并校验更新包…", "ダウンロードして検証中…",
+            "다운로드 및 검증 중…", "Download und Überprüfung…",
+        ],
+        "Preparing update…": [
+            "Preparing update…", "正在准备更新…", "更新を準備中…", "업데이트 준비 중…", "Update wird vorbereitet…",
+        ],
+        "Portable update notice": [
+            "The official build replaces local customizations. Your data stays in place. The current program will be backed up under data/backups/updates.",
+            "官方版本会替换本地定制功能。保留 data 中的数据，当前程序将备份到 data/backups/updates。",
+            "公式版はローカル変更を置き換えます。データは保持し、現行版を data/backups/updates に保存します。",
+            "공식 버전이 로컬 변경 사항을 대체합니다. 데이터는 보존되며 현재 앱은 data/backups/updates에 백업됩니다.",
+            "Lokale Anpassungen werden ersetzt. Daten bleiben erhalten. Sicherung unter data/backups/updates.",
+        ],
         "No files to export.": [
             "No files to export.", "项目中没有可导出的文件。", "書き出せるファイルがありません。",
             "내보낼 파일이 없습니다.", "Keine Dateien zum Exportieren.",
@@ -841,65 +857,193 @@ class PDF(QScrollArea):
             self.refresh_controls()
 
 
+class FeedbackMessage(QTextEdit):
+    """Selectable plain text that wraps even long unbroken file paths."""
+
+    def __init__(self, message):
+        super().__init__()
+        self.setReadOnly(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setStyleSheet("QTextEdit {background:transparent;border:0;padding:0}")
+        self.document().setDocumentMargin(0)
+        self.document().documentLayout().documentSizeChanged.connect(
+            lambda size: self.setFixedHeight(int(size.height()) + 1)
+        )
+        self.setPlainText(message)
+
+
 class RequestBoard(sheets.Sheet):
+    platforms = {"mac": "Mac", "windows": "Windows"}
+
     def __init__(self, parent):
-        super().__init__(parent, "Feature requests", 560, 510)
+        super().__init__(parent, "Feature requests and bugs", 534, 510)
+        self.setMinimumSize(460, 360)
         self.busy = self.more = self.history = False
         self.stack = [0]
         self.last = 0
         self.pending = None
-        self.tabs = combo(["", ""])
-        self.tabs.activated.connect(lambda i: self.load(bool(i)))
+        self.items = None
+        self.tabs = self.segments(lambda i: self.load(bool(i)))
         self.refresh = button("↻", lambda: self.load(self.history))
-        self.listing = readonly()
+        self.refresh.setFixedWidth(32)
+        self.listing = QScrollArea()
+        self.listing.setWidgetResizable(True)
+        self.listing.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.older = button("", lambda: self.load(self.history, self.stack + [self.last]))
         self.newer = button("", lambda: self.load(self.history, self.stack[:-1]))
         self.notice = QLabel()
         self.notice.setWordWrap(True)
+        self.kinds = self.segments(self.state)
+        self.platform = QComboBox()
+        self.platform.addItem("", None)
+        for key, label in self.platforms.items():
+            self.platform.addItem(label, key)
+        self.platform.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.platform.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.platform.currentIndexChanged.connect(self.state)
         self.entry = QLineEdit()
         self.entry.returnPressed.connect(self.confirm_submission)
         self.send = button("", self.confirm_submission)
         self.help = QLabel()
+        self.help.setObjectName("caption")
         self.help.setWordWrap(True)
         self.help.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.count = QLabel()
         self.entry.textChanged.connect(self.state)
         layout = self.box
-        layout.addWidget(row(self.tabs, None, self.refresh))
-        layout.addWidget(self.listing)
-        layout.addWidget(row(self.newer, None, self.older))
+        layout.setContentsMargins(18, 14, 18, 16)
+        layout.setSpacing(9)
+        layout.addWidget(row(self.tabs.parent(), self.refresh))
+        layout.addWidget(self.listing, 1)
+        self.paging = row(self.newer, None, self.older)
+        layout.addWidget(self.paging)
         layout.addWidget(self.notice)
+        layout.addWidget(row(self.kinds.parent(), self.platform))
         layout.addWidget(row(self.entry, self.send))
         layout.addWidget(row(self.help, self.count))
         for b in self.findChildren(QPushButton):
             b.setAutoDefault(False)
         self.translate()
-        self.state()
+
+    def segments(self, changed):
+        strip = ui.panel("segments")
+        strip.setParent(self)
+        strip.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        layout = ui.box(strip, space=2, margins=(2, 2, 2, 2))
+        group = QButtonGroup(strip)
+        for index in range(2):
+            b = QPushButton()
+            b.setCheckable(True)
+            b.setFixedHeight(25)
+            b.setCursor(Qt.PointingHandCursor)
+            group.addButton(b, index)
+            layout.addWidget(b, 1)
+        group.button(0).setChecked(True)
+        group.idClicked.connect(changed)
+        return group
+
+    def recolor(self):
+        t = self.w.t
+        self.setStyleSheet(
+            f"QDialog#sheet {{background:{t.bar};border:1px solid {t.edge}}}"
+            f"QWidget#segments {{background:{t.control};border-radius:7px}}"
+            "QWidget#segments QPushButton {background:transparent;border:0;padding:0 4px;border-radius:5px}"
+            f"QWidget#segments QPushButton:hover {{background:{t.hover}}}"
+            f"QWidget#segments QPushButton:checked {{background:{t.bg};border:1px solid {t.edge}}}"
+            f"QScrollArea,QWidget#feedback {{background:{t.bg};border:0;border-radius:8px}}"
+            f"QLabel#caption {{font-size:11px;color:{t.secondary}}}"
+            f"QTextEdit {{font-family:'{self.w.ui_face}';font-size:{self.w.ui_size}px;color:{t.text}}}"
+        )
+        self.caption.label.setStyleSheet(f"color:{t.secondary};font-weight:600;font-size:13px")
+        self.refresh.setStyleSheet("padding:0;font-size:18px")
 
     def translate(self):
-        self.setWindowTitle(tr("Feature requests"))
-        self.tabs.setItemText(0, tr("Pending"))
-        self.tabs.setItemText(1, tr("Completed requests"))
+        self.setWindowTitle(tr("Feature requests and bugs"))
+        self.tabs.button(0).setText(tr("Pending"))
+        self.tabs.button(1).setText(tr("Completed requests"))
+        self.kinds.parent().setAccessibleName(tr("Feedback type"))
+        self.kinds.button(0).setText(tr("Submit a feature request"))
+        self.kinds.button(1).setText(tr("Report a bug"))
+        self.platform.setAccessibleName(tr("Platform"))
+        self.platform.setItemText(0, tr("Choose platform"))
         self.refresh.setToolTip(tr("Refresh"))
         self.newer.setText(tr("Newer requests"))
         self.older.setText(tr("Older requests"))
-        self.entry.setPlaceholderText(tr("What would you like LumenTex to do?"))
         self.send.setText(tr("Submit"))
         self.help.setText(tr("One request per message. Do not include personal information."))
+        self.recolor()
+        self.render_items()
+        self.state()
+
+    def label(self, platform, kind):
+        name = self.platforms.get(platform, tr("Unknown platform"))
+        return name + " · " + tr("Bug report" if kind == "bug" else "Feature request")
+
+    def render_items(self):
+        if self.items is None:
+            return
+        content = ui.panel("feedback")
+        layout = ui.box(content, True, 10, (10, 10, 10, 10))
+        if not self.items:
+            empty = QLabel(tr("No completed requests yet" if self.history else "No pending requests"))
+            empty.setObjectName("caption")
+            empty.setAlignment(Qt.AlignCenter)
+            empty.setMinimumHeight(72)
+            layout.addWidget(empty)
+        for item in self.items:
+            line = QHBoxLayout()
+            line.setSpacing(9)
+            dot = QLabel("●")
+            dot.setStyleSheet("color:" + ("#35be74" if item["version"] else "#93949b"))
+            line.addWidget(dot, 0, Qt.AlignTop)
+            number = QLabel(f"#{item['id']}")
+            number.setObjectName("caption")
+            line.addWidget(number, 0, Qt.AlignTop)
+            text = QVBoxLayout()
+            text.setSpacing(3)
+            caption = QLabel(self.label(item.get("platform"), item.get("kind")))
+            caption.setObjectName("caption")
+            text.addWidget(caption)
+            text.addWidget(FeedbackMessage(item["message"]))
+            line.addLayout(text, 1)
+            if item["version"]:
+                version = QLabel()
+                version.setTextFormat(Qt.PlainText)
+                version.setText(item["version"])
+                version.setStyleSheet("color:#35be74")
+                line.addWidget(version, 0, Qt.AlignTop)
+            layout.addLayout(line)
+            divider = ui.panel("line")
+            divider.setFixedHeight(1)
+            layout.addWidget(divider)
+        layout.addStretch()
+        self.listing.setWidget(content)
+        self.listing.verticalScrollBar().setValue(0)
 
     def message(self):
         import unicodedata
 
         return unicodedata.normalize("NFC", self.entry.text().strip())
 
+    def proposal(self):
+        return self.message(), self.platform.currentData(), ("feature", "bug")[self.kinds.checkedId()]
+
     def state(self, *_):
-        n = len(self.message())
+        message, platform, kind = self.proposal()
+        self.entry.setPlaceholderText(tr("What happened? How can we reproduce it?" if kind == "bug"
+                                         else "What would you like LumenTex to do?"))
+        n = len(message)
         self.count.setText(f"{n}/300")
         self.count.setStyleSheet("color:#ed5162" if n > 300 else "")
-        self.send.setEnabled(not self.busy and 0 < n <= 300)
-        self.older.setVisible(self.more)
-        self.newer.setVisible(len(self.stack) > 1)
-        for control in (self.entry, self.tabs, self.older, self.newer, self.refresh):
+        valid = platform is not None and 0 < n <= 300 and len(message.splitlines()) == 1
+        self.send.setEnabled(not self.busy and valid)
+        self.paging.setVisible(self.more or len(self.stack) > 1)
+        self.older.setEnabled(not self.busy and self.more)
+        self.newer.setEnabled(not self.busy and len(self.stack) > 1)
+        self.notice.setVisible(bool(self.notice.text()))
+        for control in (self.entry, self.tabs.parent(), self.kinds.parent(), self.platform, self.refresh):
             control.setEnabled(not self.busy)
 
     def load(self, history, stack=None, receipt=""):
@@ -916,26 +1060,17 @@ class RequestBoard(sheets.Sheet):
                 self.notice.setText(
                     (receipt + "  " + tr("Could not load requests. Refresh to retry.")).strip()
                 )
-                self.tabs.setCurrentIndex(int(self.history))
+                self.tabs.button(int(self.history)).setChecked(True)
                 self.state()
                 return
             self.history = history
             self.stack = stack
-            self.tabs.setCurrentIndex(int(history))
+            self.tabs.button(int(history)).setChecked(True)
             self.more = page["more"]
             self.notice.setText(receipt)
-            self.listing.clear()
-            cursor = self.listing.textCursor()
-            if not page["items"]:
-                cursor.insertText(tr("No completed requests yet" if history else "No pending requests"))
-            for item in page["items"]:
-                self.last = item["id"]
-                style = QTextCharFormat()
-                style.setForeground(QColor("#35be74" if item["version"] else "#93949b"))
-                version = "    " + item["version"] if item["version"] else ""
-                cursor.insertText(f"●  #{self.last}{version}\n", style)
-                cursor.insertText(item["message"] + "\n\n", QTextCharFormat())
-            self.listing.verticalScrollBar().setValue(0)
+            self.items = page["items"]
+            self.last = self.items[-1]["id"] if self.items else 0
+            self.render_items()
             self.state()
 
         worker.run(lambda: svc.feature_page(history, stack[-1]), finish, lambda _: finish(None))
@@ -943,26 +1078,28 @@ class RequestBoard(sheets.Sheet):
     def confirm_submission(self):
         if self.busy or not self.send.isEnabled():
             return
-        text = self.message()
+        proposal = self.proposal()
+        text, platform, kind = proposal
         alert = QMessageBox(self)
-        alert.setWindowTitle(tr("Feature requests"))
+        alert.setWindowTitle(tr("Feature requests and bugs"))
         alert.setTextFormat(Qt.PlainText)
         alert.setText(tr("Submit publicly?"))
         alert.setInformativeText(
-            tr("Everyone can read this message. You cannot edit or withdraw it.") + "\n\n" + text
+            tr("Everyone can read this message. You cannot edit or withdraw it.")
+            + "\n\n" + self.label(platform, kind) + "\n" + text
         )
         submit = alert.addButton(tr("Submit"), QMessageBox.AcceptRole)
         cancel = alert.addButton(tr("Cancel"), QMessageBox.RejectRole)
         alert.setDefaultButton(cancel)
         alert.exec()
-        if alert.clickedButton() != submit:
+        if alert.clickedButton() != submit or self.busy or self.proposal() != proposal:
             return
-        if not self.pending or self.pending[0] != text:
-            self.pending = (text, uuid.uuid4().hex)
-        payload = self.pending
+        if not self.pending or self.pending[0] != proposal:
+            self.pending = (proposal, uuid.uuid4().hex)
+        nonce = self.pending[1]
         self.busy = True
-        self.state()
         self.notice.setText("…")
+        self.state()
 
         def done(number):
             self.pending = None
@@ -982,7 +1119,7 @@ class RequestBoard(sheets.Sheet):
             )
             self.state()
 
-        worker.run(lambda: svc.submit_feature(*payload), done, failed)
+        worker.run(lambda: svc.submit_feature(text, nonce, platform, kind), done, failed)
 
 
 class Window(QMainWindow):
@@ -1003,6 +1140,9 @@ class Window(QMainWindow):
         self.guard = False
         self.tokens = uuid.uuid4().hex
         self.last_offer = None
+        self.updating = False
+        self.exporting = False
+        self.saving_history = 0
         self.words = QStringListModel(self)
         self.equation_token = 0
         # A transparent-to-input child cannot steal focus or cause a tooltip
@@ -1076,6 +1216,8 @@ class Window(QMainWindow):
     def paint_theme(self, *_):
         prefs.setValue("theme", self.theme.currentText())
         ui.apply(self, prefs)
+        if self.board:
+            self.board.recolor()
 
     def follow_system(self, *_):
         if self.theme_auto:
@@ -1221,8 +1363,8 @@ class Window(QMainWindow):
         self.traymenu.addAction(tr("Open"), self.restore)
         self.traymenu.addAction(tr("Quit LumenTex"), self.quit)
         self.tray.setContextMenu(self.traymenu)
-        self.feature_btn.setToolTip(tr("Submit a feature request"))
-        self.feature_btn.setAccessibleName(tr("Submit a feature request"))
+        self.feature_btn.setToolTip(tr("Feature requests and bugs"))
+        self.feature_btn.setAccessibleName(self.feature_btn.toolTip())
         if self.board:
             self.board.translate()
         self.refresh_count()
@@ -1625,6 +1767,7 @@ class Window(QMainWindow):
         progress.show()
 
         def finish(path, error=None):
+            self.exporting = False
             progress.reset()
             progress.deleteLater()
             if error is not None:
@@ -1633,6 +1776,7 @@ class Window(QMainWindow):
                 self.status.setText(tr("Saved %@", str(path)))
 
         work = partial(svc.export_zip, root, destination, self.roles.get("MAIN"), stop)
+        self.exporting = True
         worker.run(work, finish, partial(finish, None))
 
     def external(self):
@@ -2136,7 +2280,14 @@ class Window(QMainWindow):
             if main.with_suffix(".pdf") not in self.nodes:
                 self.refresh()
             if prefs.value(self.ident + "history", False, bool):
-                worker.run(lambda: svc.snapshot(root, "Build"), lambda _: None)
+                self.saving_history += 1
+
+                def recorded(_, error=None):
+                    self.saving_history -= 1
+                    if error:
+                        report(error)
+
+                worker.run(lambda: svc.snapshot(root, "Build"), recorded, partial(recorded, None))
 
         def log(text):
             worker.completed.emit(partial(self.log.appendPlainText, text))
@@ -2174,7 +2325,7 @@ class Window(QMainWindow):
         self.online.setText(
             "●  "
             + (
-                tr("%@ online", sum(self.stats.values()))
+                tr("%@ online", self.stats["total"])
                 if self.stats is not None
                 else tr(pending if enabled else "Offline")
             )
@@ -2182,7 +2333,8 @@ class Window(QMainWindow):
         self.online.setStyleSheet(
             "border:0;color:" + ("#39b674" if self.stats is not None else "#929399")
         )
-        self.online.setToolTip(tr("Online by version"))
+        self.online.setToolTip(tr("Online by platform and version"))
+        self.online.setAccessibleName(self.online.text().removeprefix("●  "))
 
     def show_board(self):
         if self.board is None:
@@ -2192,19 +2344,36 @@ class Window(QMainWindow):
         self.board.activateWindow()
         self.board.load(self.board.history)
 
-    def versions(self):
+    def presence_menu(self):
         m = QMenu(self)
+        groups = (self.stats or {}).get("platforms")
+        if groups is not None:
+            summary = f"Mac {groups['mac']} · Windows {groups['windows']}"
+            if groups.get("unknown"):
+                summary += f" · {tr('Unknown platform')} {groups['unknown']}"
+            m.addAction(summary).setEnabled(False)
+            m.addSeparator()
         m.addAction(tr("Online by version")).setEnabled(False)
-        for v, n in sorted((self.stats or {}).items(), reverse=True):
-            m.addAction("v" + v + "     " + str(n)).setEnabled(False)
-        if self.retry_delay and not self.pulse_active:
-            m.addAction(tr("Retry now"), self.pulse)
+        if self.stats is not None:
+            versions = self.stats["versions"]
+            for v in sorted(versions, key=lambda s: tuple(map(int, s.split("."))), reverse=True):
+                m.addAction(f"v{v}     {versions[v]}").setEnabled(False)
+        elif prefs.value("share", True, bool):
+            m.addAction(tr("No connection" if self.retry_delay else "Connecting…")).setEnabled(False)
+            if not self.pulse_active:
+                m.addAction(tr("Retry now"), self.pulse)
         m.addSeparator()
-        m.addAction(tr("Version and random session only · 90 s")).setEnabled(False)
+        m.addAction(tr("Platform, version and random session · 90 s")).setEnabled(False)
         action = m.addAction(tr("Share online status"))
         action.setCheckable(True)
         action.setChecked(prefs.value("share", True, bool))
-        if m.exec(self.online.mapToGlobal(self.online.rect().topLeft())) == action:
+        return m, action
+
+    def versions(self):
+        m, action = self.presence_menu()
+        selected = m.exec(self.online.mapToGlobal(self.online.rect().topLeft()))
+        m.deleteLater()
+        if selected == action:
             prefs.setValue("share", action.isChecked())
             self.tokens = uuid.uuid4().hex
             self.pulse_timer.stop()
@@ -2215,23 +2384,133 @@ class Window(QMainWindow):
             self.pulse()
 
     def latest(self, manual=False):
+        if self.updating:
+            return
+        self.updating = True
+
+        def failed(_):
+            self.updating = False
+            if manual:
+                report("Could not check for updates.")
+
         def offer(result):
+            self.updating = False
             if result:
                 v, asset = result
                 if not manual and v == self.last_offer:
                     return
                 self.last_offer = v
-                if confirm(self, tr("LumenTex %@ is available", v) + "\n" + tr("Download update") + "?"):
-                    if asset and asset.get("digest"):
-                        worker.run(lambda: svc.download(asset), lambda _: None)
-                    else:
-                        webbrowser.open(svc.REPO + "/releases/tag/" + v)
+                alert = QMessageBox(self)
+                alert.setWindowTitle("LumenTex")
+                alert.setText(tr("LumenTex %@ is available", v.removeprefix("v")))
+                alert.setInformativeText(tr("Current version %@", svc.VERSION))
+                download = alert.addButton(tr("Download update"), QMessageBox.AcceptRole)
+                notes = alert.addButton(tr("Release Notes"), QMessageBox.ActionRole)
+                later = alert.addButton(tr("Later"), QMessageBox.RejectRole)
+                alert.setDefaultButton(later)
+                alert.setEscapeButton(later)
+                self.updating = True
+                alert.exec()
+                self.updating = False
+                choice = alert.clickedButton()
+                if choice == notes or (choice == download and not asset.get("digest")):
+                    webbrowser.open(svc.REPO + "/releases/tag/" + v)
+                elif choice == download:
+                    self.download_update(v[1:], asset)
             elif manual:
                 QMessageBox.information(self, "LumenTex", tr("LumenTex %@ is up to date.", svc.VERSION))
 
-        worker.run(
-            svc.latest, offer, lambda _: report("Could not check for updates.") if manual else None
-        )
+        worker.run(svc.latest, offer, failed)
+
+    def update_blocked(self):
+        return (self.stop is not None or self.exporting or self.saving_history
+                or app.activeModalWidget() is not None
+                or (self.board is not None and (self.board.busy or self.board.message()))
+                or any(e.document().isModified() for e in self.all_editors()))
+
+    def download_update(self, version, asset):
+        self.updating = True
+        cancel = Event()
+        progress = QProgressDialog(tr("Downloading and verifying…"), tr("Cancel"), 0, 0, self)
+        progress.canceled.connect(cancel.set)
+        progress.setWindowTitle("LumenTex")
+        progress.setWindowModality(Qt.ApplicationModal)
+        progress.setMinimumDuration(0)
+        progress.show()
+
+        def finish():
+            canceled = progress.wasCanceled()
+            progress.reset()
+            progress.deleteLater()
+            self.updating = False
+            return not canceled
+
+        def failed(error):
+            if finish():
+                report(tr("Automatic update unavailable.") + "\n" + str(error))
+
+        def downloaded(path):
+            if finish():
+                self.offer_install(path, version, asset["digest"])
+
+        worker.run(lambda: svc.download(asset, cancel), downloaded, failed)
+
+    def offer_install(self, archive, version, digest):
+        if self.update_blocked():
+            return report("Save changes and finish active tasks before updating.")
+        alert = QMessageBox(self)
+        alert.setWindowTitle("LumenTex")
+        alert.setText(tr("Install LumenTex %@?", version))
+        alert.setInformativeText(tr("Verified GitHub download. The app will restart.")
+                                 + "\n\n" + tr("Portable update notice"))
+        install = alert.addButton(tr("Install and restart"), QMessageBox.AcceptRole)
+        later = alert.addButton(tr("Later"), QMessageBox.RejectRole)
+        alert.setDefaultButton(later)
+        alert.setEscapeButton(later)
+        self.updating = True
+        alert.exec()
+        self.updating = False
+        if alert.clickedButton() != install:
+            return
+        if self.update_blocked():
+            return report("Save changes and finish active tasks before updating.")
+        self.updating = True
+        progress = QProgressDialog(tr("Preparing update…"), "", 0, 0, self)
+        progress.setCancelButton(None)
+        progress.setWindowTitle("LumenTex")
+        progress.setWindowModality(Qt.ApplicationModal)
+        progress.show()
+        root = BASE.parent
+        locale = language
+
+        def prepare():
+            job = updater.prepare(archive, version, digest, root)
+            return updater.start_helper(root, job, svc.VERSION, locale)
+
+        def finish(process, error=None):
+            canceled = progress.wasCanceled()
+            progress.reset()
+            progress.deleteLater()
+            self.updating = False
+            if error is not None:
+                return report(tr("Automatic update unavailable.") + "\n" + str(error))
+            try:
+                with process.stdin as pipe:
+                    if canceled:
+                        return
+                    if self.update_blocked():
+                        return report("Save changes and finish active tasks before updating.")
+                    prefs.sync()
+                    if prefs.status() != QSettings.NoError or process.poll() is not None:
+                        return report("Automatic update unavailable.")
+                    pipe.write(b"install\n")
+                    pipe.flush()
+            except OSError as exc:
+                return report(tr("Automatic update unavailable.") + "\n" + str(exc))
+            self.tray.hide()
+            app.exit(0)
+
+        worker.run(prepare, finish, partial(finish, None))
 
     def versions_saved(self):
         return sorted(svc.history(self.root).glob("*.zip"), reverse=True)

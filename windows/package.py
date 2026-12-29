@@ -59,7 +59,7 @@ for prefix, digest in pins.items():
                 continue
             archive.extract(name, runtime)
 for name in (
-    "lumentex.py", "editorial.py", "workspace.py", "sheets.py",
+    "lumentex.py", "editorial.py", "workspace.py", "sheets.py", "updater.py",
     "services.py", "equations.py", "formatting.py", "references.py", "pdflinks.py",
 ):
     source = (root / "windows" / name).read_bytes()

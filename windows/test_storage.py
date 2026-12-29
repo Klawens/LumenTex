@@ -121,15 +121,28 @@ class StorageTests(unittest.TestCase):
         self.assertFalse(list(self.data.rglob("ignore.tmp")))
 
     def test_local_update_cache(self):
+        from threading import Event
         payload = b"test"
-        asset = dict(name="test.zip", size=len(payload), browser_download_url="https://example.invalid",
+        name = "LumenTex-9.0.0-Windows-x64.zip"
+        url = svc.REPO + "/releases/download/v9.0.0/" + name
+        asset = dict(name=name, size=len(payload), browser_download_url=url,
                      digest="sha256:" + hashlib.sha256(payload).hexdigest())
-        with patch.object(svc.urllib.request, "urlopen", return_value=io.BytesIO(payload)), \
-                patch.object(os, "startfile", create=True) as opened:
-            svc.download(asset)
-        folder = opened.call_args.args[0]
-        self.assertTrue(folder.is_relative_to(self.data / "cache" / "updates"))
-        self.assertEqual((folder / "test.zip").read_bytes(), payload)
+        cancel = Event()
+        cancel.set()
+        with patch.object(svc.urllib.request, "urlopen", return_value=io.BytesIO(payload)):
+            with self.assertRaises(InterruptedError):
+                svc.download(asset, cancel)
+            self.assertFalse(list(self.data.rglob(name)))
+        with patch.object(svc.urllib.request, "urlopen", return_value=io.BytesIO(payload)) as get:
+            path = svc.download(asset)
+            self.assertEqual(svc.download(asset), path)
+            get.assert_called_once()
+        self.assertTrue(path.is_relative_to(self.data / "cache" / "updates"))
+        self.assertEqual(path.read_bytes(), payload)
+        path.write_bytes(b"bad!")
+        with patch.object(svc.urllib.request, "urlopen", return_value=io.BytesIO(b"bad!")):
+            with self.assertRaises(ValueError):
+                svc.download(asset)
 
 
 if __name__ == "__main__":

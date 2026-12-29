@@ -28,6 +28,7 @@ class WorkspaceTests(unittest.TestCase):
         lt.prefs = lt.local_preferences()
         lt.prefs.setValue("share", False)
         lt.prefs.setValue("quit", True)
+        self.check_update = lt.Window.latest
         self.enterContext(patch.object(lt.Window, "pulse"))
         self.enterContext(patch.object(lt.Window, "latest"))
         self.enterContext(patch.object(lt.QSystemTrayIcon, "show"))
@@ -43,6 +44,169 @@ class WorkspaceTests(unittest.TestCase):
         self.app.processEvents()
         self.addCleanup(win.close)
         return win
+
+    def feedback(self):
+        lt = self.lt
+        self.enterContext(patch.object(lt, "language", "zh"))
+        board = self.win.board = lt.RequestBoard(self.win)
+        board.setAttribute(lt.Qt.WA_DontShowOnScreen)
+        board.show()
+        self.addCleanup(board.close)
+        self.app.processEvents()
+        return board
+
+    def test_feedback_choices_and_confirmation(self):
+        b = self.feedback()
+        lt = self.lt
+        b.entry.setText("abc")
+        self.assertFalse(b.send.isEnabled())
+        b.platform.setCurrentIndex(b.platform.findData("windows"))
+        b.kinds.button(1).click()
+        self.assertIn("复现", b.entry.placeholderText())
+        for text in ("  ", "a"*301, "a\u2028b"):
+            b.entry.setText(text)
+            self.assertFalse(b.send.isEnabled())
+        b.entry.setText(" abc ")
+        self.assertTrue(b.send.isEnabled())
+        confirmed = []
+
+        def choose(alert):
+            confirmed.append(alert.informativeText())
+            button = next(v for v in alert.buttons() if v.text() == "提交")
+            button.click()
+
+        sent = []
+        def retry(work, done, error):
+            self.assertFalse(b.platform.isEnabled())
+            self.assertFalse(b.kinds.button(0).isEnabled())
+            work()
+            error("network")
+
+        with patch.object(lt.worker, "run", side_effect=retry), \
+                patch.object(svc, "submit_feature", side_effect=lambda *args: sent.append(args)):
+            with patch.object(lt.QMessageBox, "exec", lambda alert: alert.reject()):
+                b.confirm_submission()
+                self.assertFalse(sent)
+            with patch.object(lt.QMessageBox, "exec", choose):
+                b.confirm_submission()
+                b.confirm_submission()
+                b.platform.setCurrentIndex(b.platform.findData("mac"))
+                b.confirm_submission()
+                b.kinds.button(0).click()
+                b.confirm_submission()
+        self.assertIn("Windows · Bug 反馈\nabc", confirmed[0])
+        self.assertIn("Mac · 功能申请\nabc", confirmed[-1])
+        self.assertEqual(sent[0], sent[1])
+        self.assertEqual(sent[0][2:], ("windows", "bug"))
+        self.assertEqual(len({args[1] for args in sent}), 3)
+
+    def test_feedback_pages_and_translation(self):
+        b = self.feedback()
+        lt = self.lt
+        items = [dict(id=12, platform="mac", kind="bug", message="<b>sample</b>", version="v3.0.2"),
+                 dict(id=10, message="legacy", version=None)]
+        with patch.object(lt.worker, "run", side_effect=lambda work, done, err: done(work())), \
+                patch.object(svc, "feature_page", return_value=dict(items=items, more=True)) as fetch:
+            b.tabs.button(1).click()
+            fetch.assert_called_once_with(True, 0)
+            b.older.click()
+            fetch.assert_called_with(True, 10)
+            b.newer.click()
+            fetch.assert_called_with(True, 0)
+            labels = lambda: [v.text() for v in b.listing.findChildren(lt.QLabel)]
+            self.assertIn("Mac · Bug 反馈", labels())
+            self.assertIn("未知平台 · 功能申请", labels())
+            self.assertIn("v3.0.2", labels())
+            lt.language = "en"
+            b.translate()
+            self.assertIn("Unknown platform · Feature request", labels())
+            self.assertIn("Mac · Bug report", labels())
+            b.tabs.button(0).click()
+            fetch.assert_called_with(False, 0)
+
+    def test_online_status_menu(self):
+        lt, w = self.lt, self.win
+        self.enterContext(patch.object(lt, "language", "zh"))
+        w.stats = dict(total=6, versions={"3.0.9": 5, "3.0.10": 1},
+                       platforms=dict(mac=1, windows=4, unknown=1))
+        w.refresh_count()
+        self.assertNotIn("Windows", w.online.text())
+        self.assertIn("6", w.online.text())
+        def menu_items():
+            menu, _ = w.presence_menu()
+            return [a.text() for a in menu.actions()]
+        entries = menu_items()
+        self.assertEqual(entries[0], "Mac 1 · Windows 4 · 未知平台 1")
+        self.assertLess(entries.index("v3.0.10     1"), entries.index("v3.0.9     5"))
+        w.stats["platforms"] = dict(mac=1, windows=5)
+        self.assertEqual(menu_items()[0], "Mac 1 · Windows 5")
+        del w.stats["platforms"]
+        self.assertEqual(menu_items()[0], "各版本在线人数")
+
+    def test_long_feedback_fits_narrow_window(self):
+        b = self.feedback()
+        b.resize(460, 360)
+        b.items = [dict(id=2, message="x"*300, version="v3.0.1", platform="windows", kind="bug")]
+        b.render_items()
+        for _ in range(3):
+            self.app.processEvents()
+        msg = b.listing.findChild(self.lt.FeedbackMessage)
+        self.assertEqual(msg.toPlainText(), "x"*300)
+        self.assertGreater(msg.height(), msg.fontMetrics().height()*2)
+        self.assertEqual(msg.verticalScrollBar().maximum(), 0)
+        self.assertEqual(b.listing.horizontalScrollBar().maximum(), 0)
+
+    def test_update_actions(self):
+        lt = self.lt
+        self.enterContext(patch.object(lt, "language", "zh"))
+        asset = dict(digest="sha256:" + "a"*64)
+        self.enterContext(patch.object(lt.QProgressDialog, "show"))
+        self.enterContext(patch.object(lt.QProgressDialog, "setMinimumDuration"))
+        prompts = []
+        def choose(alert):
+            prompts.append(alert.text())
+            if "安装" in alert.text():
+                self.assertIn("data/backups/updates", alert.informativeText())
+                alert.escapeButton().click()
+                return
+            self.assertIn(svc.VERSION, alert.informativeText())
+            next(b for b in alert.buttons() if b.text() == choice).click()
+        with patch.object(lt.worker, "run", side_effect=lambda work, done, err=None: done(work())), \
+                patch.object(svc, "latest", return_value=("v3.1.5", asset)), \
+                patch.object(lt.QMessageBox, "exec", choose), \
+                patch.object(lt.webbrowser, "open") as browse, patch.object(svc, "download") as download:
+            choice = "稍后"
+            self.check_update(self.win, True)
+            browse.assert_not_called()
+            choice = "更新说明"
+            self.check_update(self.win, True)
+            browse.assert_called_once_with(svc.REPO + "/releases/tag/v3.1.5")
+            download.assert_not_called()
+            choice = "下载更新"
+            self.check_update(self.win, True)
+            download.assert_called_once()
+            self.assertEqual(download.call_args.args[0], asset)
+            self.assertEqual(browse.call_count, 1)
+            self.assertIn("安装 LumenTex 3.1.5", prompts[-1])
+            self.assertFalse(self.win.updating)
+
+    def test_no_install_while_working(self):
+        lt, w = self.lt, self.win
+        main = self.project / "main.tex"
+        main.write_text("test")
+        w.open_root(self.project)
+        with patch.object(lt, "report") as report, patch.object(lt.updater, "prepare") as prepare:
+            for name in ("exporting", "saving_history", "stop"):
+                with patch.object(w, name, True):
+                    w.offer_install(None, "9.0.0", None)
+            editor = w.current()
+            editor.appendPlainText("unsaved")
+            w.offer_install(None, "9.0.0", None)
+            self.assertTrue(editor.document().isModified())
+            self.assertEqual(main.read_text(), "test")
+            editor.document().setModified(False)
+            self.assertEqual(report.call_count, 4)
+            prepare.assert_not_called()
 
     def test_second_launch_wakes_window_before_event_loop_starts(self):
         # Use a disposable instance name so the test cannot wake the real app.

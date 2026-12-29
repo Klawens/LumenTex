@@ -377,32 +377,46 @@ def feature_page(history, before=0):
         raise ValueError()
     for item in page["items"]:
         if (not isinstance(item["id"], int) or not isinstance(item["message"], str)
-                or not (item["version"] is None or isinstance(item["version"], str))):
+                or not (item["version"] is None or isinstance(item["version"], str))
+                or not (item.get("platform") is None or isinstance(item["platform"], str))
+                or item.get("kind") not in (None, "feature", "bug")):
             raise ValueError()
     return page
 
 
-def submit_feature(message, nonce):
-    data = _pinned_json(BOARD, {"message": message, "nonce": nonce})
+def submit_feature(message, nonce, platform, kind):
+    if platform not in ("mac", "windows") or kind not in ("feature", "bug"):
+        raise ValueError("400")
+    data = _pinned_json(BOARD, dict(message=message, nonce=nonce, platform=platform, kind=kind))
     if not isinstance(data["id"], int) or data["id"] < 1:
         raise ValueError()
     return data["id"]
 
 
 def pulse(session):
-    stats = _pinned_json("/v1/online", dict(session=session, version=VERSION))
+    stats = _pinned_json("/v1/online", dict(session=session, version=VERSION, platform="windows"))
     groups = stats["versions"]
+    platforms = stats.get("platforms")
     if (
-        len(groups) > 128
+        type(stats["total"]) is not int
+        or not 0 <= stats["total"] <= 50000
+        or not isinstance(groups, dict)
+        or len(groups) > 128
         or any(
-            not re.fullmatch(r"\d{1,4}(?:\.\d{1,4}){2}", k) or not isinstance(n, int) or n < 1
+            not re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}", k) or type(n) is not int or n < 1
             for k, n in groups.items()
         )
         or sum(groups.values()) != stats["total"]
-        or not 0 <= stats["total"] <= 50000
     ):
         raise ValueError()
-    return groups
+    if platforms is not None and (
+        not isinstance(platforms, dict)
+        or not {"mac", "windows"} <= platforms.keys() <= {"mac", "windows", "unknown"}
+        or any(type(n) is not int or not 0 <= n <= 50000 for n in platforms.values())
+        or sum(platforms.values()) != stats["total"]
+    ):
+        raise ValueError()
+    return stats
 
 
 def latest():
@@ -432,14 +446,36 @@ def windows_update(releases):
     return result
 
 
-def download(asset):
-    with urllib.request.urlopen(asset["browser_download_url"], timeout=60) as r:
-        body = r.read(150_000_000)
+def download(asset, cancel=None):
+    import updater
+
+    name, url = asset["name"], asset["browser_download_url"]
+    match = re.fullmatch(r"LumenTex-([0-9]+\.[0-9]+\.[0-9]+)-Windows-x64\.zip", name)
+    if (not match or url != f"{REPO}/releases/download/v{match[1]}/{name}"
+            or not 0 < asset["size"] <= updater.MAX_ZIP
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or "")):
+        raise ValueError("Invalid Windows download")
+    folder = data_dir("cache", "updates", asset["digest"][7:])
+    target = folder / name
+    if folder.resolve() != folder or target.is_symlink():
+        raise ValueError("Invalid update cache")
+    if target.is_file() and target.stat().st_size == asset["size"]:
+        with target.open("rb") as cached:
+            if "sha256:" + hashlib.file_digest(cached, "sha256").hexdigest() == asset["digest"]:
+                return target
+    body = bytearray()
+    with urllib.request.urlopen(url, timeout=60) as r:
+        while len(body) <= asset["size"]:
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError()
+            chunk = r.read(min(256 * 1024, asset["size"] + 1 - len(body)))
+            if not chunk:
+                break
+            body.extend(chunk)
     if len(body) != asset["size"] or asset.get("digest") != "sha256:" + hashlib.sha256(body).hexdigest():
         raise ValueError("Checksum mismatch")
-    folder = Path(tempfile.mkdtemp(prefix="LumenTex-update-", dir=data_dir("cache", "updates")))
-    atomic(folder / asset["name"], body)
-    os.startfile(folder)
+    atomic(target, body)
+    return target
 
 
 THREAD_IN_USE = "This conversation is in use. Nothing was sent. Retry when it is free or send in a new branch with the same context."

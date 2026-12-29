@@ -1,21 +1,42 @@
 """Run with python -B -m unittest discover -s windows."""
 import shutil
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import equations
 import services
 
 
 class RequestTests(unittest.TestCase):
-    def test_only_message_and_nonce_sent(self):
-        from unittest.mock import patch
+    def test_platform_counts_and_legacy_response(self):
+        data = dict(total=7, versions={"3.0.1": 5, "3.0.2": 2})
+        with patch.object(services, "_pinned_json", return_value=data) as call:
+            self.assertEqual(services.pulse("abc"), data)
+            call.assert_called_once_with("/v1/online", dict(
+                session="abc", version=services.VERSION, platform="windows"))
+            data["platforms"] = dict(mac=2, windows=4, unknown=1)
+            self.assertEqual(services.pulse("abc"), data)
+            for bad in (dict(mac=7), dict(mac=3, windows=3), dict(mac=8, windows=-1),
+                        dict(mac=2, windows=4, other=1), dict(mac=True, windows=6)):
+                data["platforms"] = bad
+                with self.assertRaises(ValueError):
+                    services.pulse("abc")
+
+    def test_invalid_feedback_choices_not_sent(self):
+        with patch.object(services, "_pinned_json") as call:
+            for platform, kind in [(None, "bug"), ("unknown", "feature"), ("mac", "other")]:
+                with self.assertRaises(ValueError):
+                    services.submit_feature("test", "a"*32, platform, kind)
+            call.assert_not_called()
+
+    def test_only_message_nonce_and_feedback_choices_sent(self):
         with patch.object(services, "_pinned_json", return_value={"id": 19}) as call:
-            self.assertEqual(services.submit_feature("请求", "a"*32), 19)
-            call.assert_called_once_with("/v1/requests", {"message": "请求", "nonce": "a"*32})
+            self.assertEqual(services.submit_feature("请求", "a"*32, "windows", "bug"), 19)
+            call.assert_called_once_with("/v1/requests", {
+                "message": "请求", "nonce": "a"*32, "platform": "windows", "kind": "bug",
+            })
 
     def test_paging_and_history(self):
-        from unittest.mock import patch
         result = {"items": [{"id": 8, "version": "v2.4.1", "message": "<example>"}], "more": False}
         with patch.object(services, "_pinned_json", return_value=result) as call:
             self.assertEqual(services.feature_page(True, 12), result)

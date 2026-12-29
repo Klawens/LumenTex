@@ -51,6 +51,39 @@ It skips auxiliary files, app storage, links and dotfiles except `.latexmkrc`.
 Check the archive before sharing it. Other files in the project, including
 unrelated attachments and previous ZIPs, may be included.
 
+## Online counts and feedback
+
+Click the online total to see counts by platform and version or to turn
+sharing off. Older responses that only include version counts still work.
+When sharing is enabled, the client sends the platform, version and a
+random session ID. Inactive sessions expire after 90 seconds.
+
+Open the feedback board with the light bulb. Choose **Submit a feature
+request** or **Report a bug**, then select Mac or Windows. Review the
+platform, category and message before confirming. Submissions are public
+and cannot be edited or withdrawn. Leave out personal details and paper text.
+
+## Updating a portable installation
+
+**Check for Updates** looks for a newer stable Windows x64 package.
+**Release Notes** opens the matching GitHub release. **Download update**
+caches the ZIP under `data/cache/updates/` and checks its size and SHA-256
+against the release metadata. A verified cached download can be reused.
+If the release has no digest, download it manually from its release page.
+
+Save your edits and finish active tasks before choosing **Install and
+restart**. The installer checks the ZIP layout and version, waits for the
+old process to exit and moves the current program to a dated folder under
+`data/backups/updates/`. It replaces the launcher, runtime and bundled
+notices. Local program customizations are replaced. The existing `data/`
+folder remains in place.
+
+The installer attempts to restore the previous files if replacement or
+startup fails. For manual recovery, close LumenTex, preserve `data/` and
+check the installation log under `data/cache/updates/install-*/install.log`.
+Restore a complete backup into a separate writable folder before copying
+your existing `data/` there. The Windows archive is unsigned.
+
 ## Building the portable Windows release
 
 Use Python 3, LLVM tools on PATH (clang, llvm-dlltool, llvm-rc and lld-link), and TeX Live with XCharter. Use an empty build directory. Place the official Python 3.13.12 amd64 embeddable ZIP there as python.zip, GPL v3 and LGPL v3 from GNU as gpl-3.0.txt and lgpl-3.0.txt, and a 256px PNG copy of docs/images/icon.png as icon.png.
