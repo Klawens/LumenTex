@@ -16,7 +16,7 @@ public enum InterfaceLanguage: String, CaseIterable {
     private static let key = "interfaceLanguage"
     public static var current: Self {
         get {
-            let code = UserDefaults.standard.string(forKey: key) ?? Locale.preferredLanguages.first ?? "en"
+            let code = UserDefaults.standard.string(forKey: key) ?? "en"
             return Self(rawValue: String(code.prefix(2))) ?? .en
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
@@ -119,7 +119,17 @@ Retry now|立即重试|今すぐ再試行|지금 재시도|Jetzt erneut versuche
 Offline|已停用|オフ|꺼짐|Deaktiviert
 Online by version|各版本在线人数|バージョン別の接続数|버전별 접속자|Online nach Version
 No connection|无法连接|接続できません|연결 안 됨|Keine Verbindung
-Version and random session only · 90 s|仅统计版本和随机会话 · 90 秒|バージョンと一時 ID のみ · 90 秒|버전과 임시 ID만 전송 · 90초|Nur Version und Zufalls-ID · 90 s
+Platform, version and random session · 90 s|平台、版本和随机会话 · 90 秒|プラットフォーム、バージョン、一時 ID · 90 秒|플랫폼, 버전 및 임시 ID · 90초|Plattform, Version und Zufalls-ID · 90 s
+Online by platform and version|按平台和版本查看在线人数|プラットフォームとバージョン別の人数|플랫폼 및 버전별 접속자|Online nach Plattform und Version
+Unknown platform|未知平台|不明な環境|알 수 없는 플랫폼|Unbekannte Plattform
+Choose platform|请选择平台|プラットフォームを選択|플랫폼 선택|Plattform auswählen
+Platform|平台|プラットフォーム|플랫폼|Plattform
+Feedback type|反馈类型|種類|유형|Art
+Feature requests and bugs|功能申请与 Bug 反馈|機能リクエストと不具合報告|기능 요청 및 버그 신고|Funktionswünsche und Fehler
+Report a bug|汇报 Bug|不具合を報告|버그 신고|Fehler melden
+Feature request|功能申请|機能リクエスト|기능 요청|Funktionswunsch
+Bug report|Bug 反馈|不具合報告|버그 신고|Fehlerbericht
+What happened? How can we reproduce it?|出现了什么问题？如何复现？|何が起きましたか？再現手順は？|어떤 문제가 발생했나요? 재현 방법은 무엇인가요?|Was ist passiert? Wie lässt sich der Fehler reproduzieren?
 Share online status|参与在线统计|オンライン集計に参加|접속 통계 참여|Online-Status teilen
 Link scrolling|锁定左右滚动|スクロールを同期|스크롤 연동|Scrollen koppeln
 Unlink scrolling|解除滚动锁定|スクロール同期を解除|스크롤 연동 해제|Scrollen entkoppeln
@@ -129,6 +139,7 @@ Could not check for updates.|无法检查更新，请稍后再试。|更新を�
 LumenTex %@ is up to date.|LumenTex %@ 已是最新版本。|LumenTex %@ は最新です。|LumenTex %@은 최신 버전입니다.|LumenTex %@ ist aktuell.
 LumenTex %@ is available|发现新版本 LumenTex %@|LumenTex %@ が利用可能です|LumenTex %@ 업데이트 가능|LumenTex %@ verfügbar
 Current version %@|当前版本 %@|現在のバージョン %@|현재 버전 %@|Aktuelle Version %@
+Release Notes|更新说明|リリースノート|릴리스 노트|Versionshinweise
 View release|查看发布页|リリースを表示|릴리스 보기|Release anzeigen
 Download update|下载更新|ダウンロード|업데이트 다운로드|Update laden
 Save changes and finish active tasks before updating.|请先保存修改并完成当前任务，再检查更新。|変更を保存し、作業完了後に再確認してください。|변경 사항을 저장하고 작업을 완료한 후 다시 확인하세요.|Vor dem Update Änderungen sichern und Aufgaben abschließen.
@@ -449,10 +460,10 @@ One request per message. Do not include personal information.|每次提交一条
 Submit publicly?|确认公开提交？|公開しますか？|공개하시겠습니까?|Öffentlich einreichen?
 Everyone can read this message. You cannot edit or withdraw it.|所有用户都能看到这条留言，提交后不可编辑或撤回。|全員に公開されます。送信後は編集も取り消しもできません。|모든 사용자에게 공개됩니다. 제출 후 수정하거나 취소할 수 없습니다.|Alle können diese Nachricht lesen. Ändern oder Zurückziehen ist danach nicht möglich.
 Submit|提交|送信|제출|Absenden
-No pending requests|暂无未完成的申请|未対応のリクエストはありません|미완료 요청이 없습니다|Keine offenen Wünsche
+No pending requests|暂无待处理的反馈|未対応のリクエストはありません|미완료 요청이 없습니다|Keine offenen Wünsche
 No completed requests yet|暂无历史提交|対応済みのリクエストはありません|완료된 요청이 없습니다|Noch keine umgesetzten Wünsche
-Older requests|更早的申请|以前のリクエスト|이전 요청|Ältere Einträge
-Newer requests|较新的申请|新しいリクエスト|최근 요청|Neuere Einträge
+Older requests|更早的反馈|以前のリクエスト|이전 요청|Ältere Einträge
+Newer requests|较新的反馈|新しいリクエスト|최근 요청|Neuere Einträge
 Submitted · #%@|已提交 · #%@|送信済み · #%@|제출 완료 · #%@|Gesendet · #%@
 Could not load requests. Refresh to retry.|加载失败，请刷新重试。|読み込めません。更新してください。|불러오지 못했습니다. 새로 고침하세요.|Laden fehlgeschlagen. Bitte aktualisieren.
 Submission unconfirmed. Retry with the same message.|未收到提交确认，可用原留言重试。|送信を確認できません。同じ内容で再試行してください。|제출이 확인되지 않았습니다. 같은 메시지로 다시 시도하세요.|Keine Bestätigung. Dieselbe Nachricht erneut senden.

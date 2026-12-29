@@ -115,10 +115,20 @@ final class UpdateController {
         guard !busy, let item = pending, manual || owner?.window?.isKeyWindow == true else { return }
         pending = nil
         offered = item.version
-        guard alert(L("LumenTex %@ is available", item.version),
-                    L("Current version %@", Distribution.version),
-                    item.download == nil ? L("View release") : L("Download update")) else { return }
-        guard let url = item.download else { NSWorkspace.shared.open(Distribution.releases); return }
+        let panel = NSAlert()
+        panel.messageText = L("LumenTex %@ is available", item.version)
+        panel.informativeText = L("Current version %@", Distribution.version)
+        panel.addButton(withTitle: L("Download update"))
+        panel.addButton(withTitle: L("Release Notes"))
+        panel.addButton(withTitle: L("Later")).keyEquivalent = "\u{1b}"
+        switch panel.runModal() {
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.open(item.releaseNotes)
+            return
+        case .alertFirstButtonReturn: break
+        default: return
+        }
+        let url = item.download
         busy = true
         session.dataTask(with: url) { [weak self] data, response, error in
             let result = Result<URL, Error> {
@@ -129,13 +139,14 @@ final class UpdateController {
                 do { return try UpdateInstaller.prepare(data, update: item, in: folder) }
                 catch { try? FileManager.default.removeItem(at: folder); throw error }
             }
-            DispatchQueue.main.async { self?.finish(result, version: item.version) }
+            DispatchQueue.main.async { self?.finish(result, item: item) }
         }.resume()
     }
 
-    private func finish(_ result: Result<URL, Error>, version: String) {
+    private func finish(_ result: Result<URL, Error>, item: Distribution.Update) {
+        let version = item.version
         busy = false
-        guard case .success(let candidate) = result else { fallback(); return }
+        guard case .success(let candidate) = result else { fallback(item.releaseNotes); return }
         let folder = candidate.deletingLastPathComponent()
         let current = Bundle.main.bundleURL
         func cleanup() { try? FileManager.default.removeItem(at: folder) }
@@ -148,7 +159,7 @@ final class UpdateController {
                     L("Install and restart")) else { cleanup(); return }
         guard current.pathExtension == "app", Bundle.main.bundleIdentifier == "com.lumentex.macos",
               !current.path.contains("/AppTranslocation/"), !owner.editorVC.hasUnsavedChanges, !owner.busyForUpdate,
-              (try? UpdateInstaller.swap(current, candidate)) != nil else { cleanup(); fallback(); return }
+              (try? UpdateInstaller.swap(current, candidate)) != nil else { cleanup(); fallback(item.releaseNotes); return }
         busy = true
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
@@ -158,7 +169,7 @@ final class UpdateController {
                 if app == nil {
                     if (try? UpdateInstaller.swap(current, candidate)) != nil { cleanup() }
                     else { NSWorkspace.shared.activateFileViewerSelecting([candidate]) }
-                    self.fallback()
+                    self.fallback(item.releaseNotes)
                 } else {
                     cleanup()
                     NSApp.terminate(nil)
@@ -167,9 +178,9 @@ final class UpdateController {
         }
     }
 
-    private func fallback() {
+    private func fallback(_ releaseNotes: URL) {
         if alert(L("Automatic update unavailable."), L("Download the release manually from GitHub."), L("View release")) {
-            NSWorkspace.shared.open(Distribution.releases)
+            NSWorkspace.shared.open(releaseNotes)
         }
     }
 

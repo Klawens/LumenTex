@@ -11,7 +11,7 @@ from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.append(str(Path(__file__).resolve().parent))  # systemd uses python -I
-from feature_board import Board, TooMany
+from feature_board import Board, TooMany, PLATFORMS
 from collections import Counter
 
 TTL = 90
@@ -26,6 +26,7 @@ class Counts:
         self.active = {}
         self.deadlines = []
         self.versions = Counter()
+        self.platforms = Counter(dict.fromkeys((*PLATFORMS, "unknown"), 0))
 
     def expire(self, now):
         while self.deadlines and self.deadlines[0][0] <= now:
@@ -34,7 +35,8 @@ class Counts:
                 self.remove(key)
 
     def remove(self, key):
-        _, version = self.active.pop(key)
+        _, version, platform = self.active.pop(key)
+        self.platforms[platform] -= 1
         self.versions[version] -= 1
         if not self.versions[version]:
             del self.versions[version]
@@ -43,26 +45,33 @@ class Counts:
         now = time.monotonic() if now is None else now
         self.expire(now)
         if body is not None:
-            if not isinstance(body, dict) or set(body) != {"session", "version"}:
+            if not isinstance(body, dict) or set(body) not in ({"session", "version"}, {"session", "version", "platform"}):
+                raise ValueError()
+            platform = body.get("platform", "unknown")
+            if "platform" in body and platform not in PLATFORMS:
                 raise ValueError()
             key, version = body["session"], body["version"]
             if not (isinstance(key, str) and SESSION.fullmatch(key)
                     and isinstance(version, str) and VERSION.fullmatch(version)):
                 raise ValueError()
+            # Only Windows shipped as 3.0.1, before explicit platform reporting.
+            if platform == "unknown" and version == "3.0.1":
+                platform = "windows"
             if (key not in self.active and len(self.active) >= MAX_SESSIONS
                     or version not in self.versions and len(self.versions) >= MAX_VERSIONS):
                 raise OverflowError()
             old = self.active.get(key)
-            if not old or now - (old[0] - TTL) >= 5 or old[1] != version:
+            if not old or now - (old[0] - TTL) >= 5 or old[1:] != (version, platform):
                 if old:
                     self.remove(key)
-                self.active[key] = (now + TTL, version)
+                self.active[key] = (now + TTL, version, platform)
+                self.platforms[platform] += 1
                 self.versions[version] += 1
                 heapq.heappush(self.deadlines, (now + TTL, key))
                 if len(self.deadlines) > MAX_SESSIONS * 2:
                     self.deadlines = [(v[0], k) for k, v in self.active.items()]
                     heapq.heapify(self.deadlines)
-        return {"total": len(self.active), "versions": dict(self.versions)}
+        return {"total": len(self.active), "versions": dict(self.versions), "platforms": dict(self.platforms)}
 
 
 counts = Counts()

@@ -2,9 +2,8 @@ import Foundation
 import CryptoKit
 
 public enum Distribution {
-    public static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.0"
-    public static let releases = URL(string: "https://github.com/Klawens/LumenTex/releases/latest")!
-    public static let metadata = URL(string: "https://api.github.com/repos/Klawens/LumenTex/releases/latest")!
+    public static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.2"
+    public static let metadata = URL(string: "https://api.github.com/repos/Klawens/LumenTex/releases?per_page=30")!
     public static let interval: TimeInterval = 3600
 
     public static func components(_ version: String) -> [Int]? {
@@ -21,8 +20,9 @@ public enum Distribution {
 
     public struct Update {
         public let version: String
-        public let download: URL?
-        public let digest: String?
+        public let releaseNotes: URL
+        public let download: URL
+        public let digest: String
         public let size: Int
         public func verify(_ data: Data) -> Bool {
             data.count == size && digest == "sha256:" + Distribution.hash(data)
@@ -42,30 +42,51 @@ public enum Distribution {
             let prerelease: Bool
             let assets: [Asset]
         }
-        let r = try JSONDecoder().decode(Release.self, from: data)
-        let tag = r.tag_name
-        let next = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-        guard let v = components(next), let old = components(current) else { throw URLError(.cannotParseResponse) }
-        guard !r.draft, !r.prerelease, old.lexicographicallyPrecedes(v) else { return nil }
-        let name = "LumenTex-\(next)-macOS-arm64.zip"
-        let url = "https://github.com/Klawens/LumenTex/releases/download/\(tag)/\(name)"
-        guard let asset = r.assets.first(where: { $0.name == name && $0.browser_download_url == url }),
-              (1...64_000_000).contains(asset.size),
-              let digest = asset.digest, digest.range(of: "^sha256:[0-9a-f]{64}$", options: .regularExpression) != nil
-        else { return Update(version: next, download: nil, digest: nil, size: 0) }
-        return Update(version: next, download: URL(string: url), digest: digest, size: asset.size)
+        guard var highest = components(current) else { throw URLError(.cannotParseResponse) }
+        let releases = try JSONDecoder().decode([Release].self, from: data)
+        var result: Update?
+        for release in releases where !release.draft && !release.prerelease {
+            let tag = release.tag_name
+            guard tag.hasPrefix("v") else { continue }
+            let next = String(tag.dropFirst())
+            guard let candidate = components(next), highest.lexicographicallyPrecedes(candidate) else { continue }
+            let name = "LumenTex-\(next)-macOS-arm64.zip"
+            let base = "https://github.com/Klawens/LumenTex/releases"
+            let url = "\(base)/download/\(tag)/\(name)"
+            guard let asset = release.assets.first(where: { $0.name == name && $0.browser_download_url == url }),
+                  (1...64_000_000).contains(asset.size),
+                  let digest = asset.digest, digest.range(of: "^sha256:[0-9a-f]{64}$", options: .regularExpression) != nil,
+                  let download = URL(string: url), let notes = URL(string: "\(base)/tag/\(tag)") else { continue }
+            highest = candidate
+            result = Update(version: next, releaseNotes: notes, download: download, digest: digest, size: asset.size)
+        }
+        return result
     }
 }
 
 public struct OnlineCounts: Decodable {
     public let total: Int
     public let versions: [String:Int]
+    public let platforms: [String:Int]?
+
+    public var platformSummary: String {
+        guard let platforms else { return "" }
+        let unknown = platforms["unknown", default: 0]
+        let known = "Mac \(platforms["mac", default: 0]) · Windows \(platforms["windows", default: 0])"
+        return unknown == 0 ? known : known + " · \(InterfaceLanguage.current.text("Unknown platform")) \(unknown)"
+    }
 
     public static func parse(_ data: Data) throws -> OnlineCounts {
         let value = try JSONDecoder().decode(Self.self, from: data)
         guard value.versions.count <= 128, (0...50000).contains(value.total),
               value.versions.allSatisfy({ Distribution.components($0.key) != nil && (1...50000).contains($0.value) }),
               value.versions.values.reduce(0,+) == value.total else { throw URLError(.badServerResponse) }
+        if let groups = value.platforms {
+            guard groups["mac"] != nil, groups["windows"] != nil,
+                  groups.keys.allSatisfy({ ["mac", "windows", "unknown"].contains($0) }),
+                  groups.values.allSatisfy({ (0...50000).contains($0) }),
+                  groups.values.reduce(0,+) == value.total else { throw URLError(.badServerResponse) }
+        }
         return value
     }
 }

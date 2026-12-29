@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>A LaTeX editor for writing, reviewing and preparing research papers.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.0/LumenTex-3.0.0-macOS-arm64.zip"><strong>Download for Apple silicon 3.0.0 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-macOS-arm64.zip"><strong>Download for Apple silicon · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.1/LumenTex-3.0.1-Windows-x64.zip"><strong>Windows x64 3.0.1 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.1">What's new in 3.0.1</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.2">What's new in 3.0.2</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -19,17 +19,24 @@
 
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
 
+## macOS 3.0.2
+
+- Click the online total to see counts by platform and version. Unidentified sessions are listed separately.
+- Open the lightbulb panel to request a feature or report a bug. Choose the affected platform, Mac or Windows.
+- Open **Release Notes** from an update prompt to read the matching GitHub release. Each platform checks for its own packages.
+- The interface defaults to English and preserves saved language preferences.
+
 ## Windows 3.0.1
 
 - Resize the file tree and outline independently. Press F10 to access the menus.
 - Export a project through **File → Export as ZIP**. Launching again restores the existing window.
-- macOS stays at 3.0.0. [Klawens](https://github.com/Klawens) maintains LumenTex with Windows co-maintainer [ZhongWang](https://github.com/zhongwang-boy).
+- [Klawens](https://github.com/Klawens) maintains LumenTex with Windows co-maintainer [ZhongWang](https://github.com/zhongwang-boy).
 
-## New in 3.0.0 · Suggest a feature and follow it to release
+## Public feedback board
 
-Click the **lightbulb beside the online count** to see what other writers have requested. Gray dots mark pending requests. When a release ships a requested feature, look under **Completed requests** for a green dot and the version that includes it.
+Click the **lightbulb beside the online count** to see pending feedback and completed requests. A green dot marks the version that shipped a change.
 
-Type one suggestion of up to 300 characters and press Return to review it. **Confirming makes your message public.** You cannot edit or withdraw it. Leave out personal details and manuscript text. [How the board works](docs/guide.md#feature-requests)
+Enter up to 300 characters and press Return to review the message. **Confirming makes your message public.** You cannot edit or withdraw it. Leave out personal details and manuscript text. [How the board works](docs/guide.md#feature-requests)
 
 ## Stay with your paragraph
 
@@ -43,7 +50,7 @@ Choose English, Simplified Chinese, Japanese, Korean or German from the globe. C
 
 ## Get started
 
-1. **Install** the [macOS app](https://github.com/Klawens/LumenTex/releases/tag/v3.0.0) and a TeX distribution. The download requires Apple silicon and macOS 14 or later. It is ad hoc signed and has not been notarized by Apple.
+1. **Install** the [macOS app](https://github.com/Klawens/LumenTex/releases/tag/v3.0.2) and a TeX distribution. The download requires Apple silicon and macOS 14 or later. It is ad hoc signed and has not been notarized by Apple.
 2. **Open a project** with <kbd>⌘</kbd> <kbd>O</kbd>. Check the **MAIN** file, choose your engine and press <kbd>⌘</kbd> <kbd>B</kbd>. Enable automatic builds in Settings if you want to compile on save.
 3. **Save a starting point** before a revision. Choose **Manuscript → Review → Start History**. Name a milestone to keep the exact draft you sent to a coauthor.
 

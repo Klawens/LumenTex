@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,7 +35,35 @@ class BoardTests(unittest.TestCase):
         self.board.db.close()
         self.board = Board(self.path)
         self.assertEqual(self.board.listing("open",0)["items"],
-                         [{"message":item(1)["message"],"version":None,"id":1}])
+                         [{"message":item(1)["message"],"version":None,"id":1,"platform":"unknown","kind":"feature"}])
+
+    def test_migrate_old_board(self):
+        path = self.path.with_name("legacy.sqlite")
+        db = sqlite3.connect(path)
+        db.execute("""CREATE TABLE requests(id INTEGER PRIMARY KEY AUTOINCREMENT, nonce TEXT UNIQUE NOT NULL,
+                    message TEXT NOT NULL, created REAL NOT NULL, version TEXT)""")
+        db.execute("INSERT INTO requests VALUES(1, ?, 'old', 1, 'v3.0.0')", ("a"*32,))
+        db.commit()
+        db.close()
+        board = Board(path)
+        self.addCleanup(board.db.close)
+        self.assertEqual(board.listing("history", 0)["items"], [
+            dict(id=1, message="old", version="v3.0.0", platform="unknown", kind="feature")])
+        self.assertEqual(board.submit(dict(item(2), platform="mac", kind="feature")), {"id": 2})
+
+    def test_feedback_metadata(self):
+        bug = dict(item(1), platform="windows", kind="bug")
+        for _ in range(2):
+            self.assertEqual(self.board.submit(bug, now=1), {"id": 1})
+        for bad in [dict(bug, platform="mac"), dict(bug, kind="feature"), item(1),
+                    dict(item(2), kind="bug"), dict(item(2), platform="mac"),
+                    dict(item(2), platform="mac", kind="other"),
+                    dict(item(2), platform="unknown", kind="bug")]:
+            with self.assertRaises(ValueError):
+                self.board.submit(bad)
+        self.board.sync([release("LumenTex-Completed: #1")])
+        self.assertEqual(self.board.listing("history", 0)["items"][0],
+                         dict(id=1, platform="windows", kind="bug", message=bug["message"], version="v2.4.0"))
 
     def test_completion(self):
         for n in range(1,6):

@@ -91,7 +91,7 @@ final class PresenceButton: NSButton {
         var req = URLRequest(url: PresenceTransport.endpoint)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["version": Distribution.version, "session": token])
+        req.httpBody = try? JSONEncoder().encode(["version": Distribution.version, "session": token, "platform": "mac"])
         task = session.dataTask(with: req) { [weak self, token] data, response, _ in
             let status = (response as? HTTPURLResponse)?.statusCode
             let result = status == 200 ? data.flatMap { try? OnlineCounts.parse($0) } : nil
@@ -116,12 +116,16 @@ final class PresenceButton: NSButton {
             .foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)]))
         attributedTitle = text
         invalidateIntrinsicContentSize()
-        toolTip = L("Online by version")
+        toolTip = L("Online by platform and version")
         setAccessibilityLabel(message)
     }
 
     @objc private func showVersions() {
         let menu = NSMenu()
+        if let counts, counts.platforms != nil {
+            menu.addItem(withTitle: counts.platformSummary, action: nil, keyEquivalent: "")
+            menu.addItem(.separator())
+        }
         menu.addItem(withTitle: L("Online by version"), action: nil, keyEquivalent: "")
         if let counts {
             for key in counts.versions.keys.sorted(by: { $0.compare($1, options: .numeric) == .orderedDescending }) {
@@ -134,7 +138,7 @@ final class PresenceButton: NSButton {
             }
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: L("Version and random session only · 90 s"), action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: L("Platform, version and random session · 90 s"), action: nil, keyEquivalent: "")
         let item = menu.addItem(withTitle: L("Share online status"), action: #selector(toggleSharing), keyEquivalent: "")
         item.target = self
         item.state = sharingEnabled ? .on : .off
