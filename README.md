@@ -19,6 +19,8 @@
 
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
 
+Each [stable release](https://github.com/Klawens/LumenTex/releases/latest) includes both Mac and Windows downloads. Each platform keeps its version number until its build changes. [Release checklist](docs/releases.md)
+
 ## macOS 3.0.2
 
 - Click the online total to see counts by platform and version. Unidentified sessions are listed separately.
