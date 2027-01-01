@@ -2,6 +2,16 @@
 
 [Product overview](../README.md) · [中文介绍](../README.zh-CN.md) · [Releases](https://github.com/Klawens/LumenTex/releases)
 
+## macOS 3.0.3
+
+Click the left/right or top/bottom split button in the toolbar. Click the same button again to reverse the order. The sidebar stays on the left and the scroll link follows the divider.
+
+Press **⌘F** in the source editor. **Aa** matches case, **ab** matches whole words, `.*` enables regular expressions, and **AB** preserves uppercase, lowercase or initial capitalization. **All** applies to the current file. The PDF search remains read-only.
+
+For example, turn on regular expressions, search for `\\cite\{([^}]+)\}` and replace with `\citep{$1}`. The replacement preserves literal backslashes. Use `$0` for the entire match and `$$` for a literal dollar sign.
+
+Choose **Project…** to review UTF-8 source files, including unsaved edits in open tabs. Click a line number to jump there or select matches by file or individually. An empty replacement deletes the selected matches. Check the preview before applying. If a selected file changes after preview, search again. Changes remain in tabs until saved. Use **⌥⌘S** to save all.
+
 ## macOS and Windows 3.0.2
 
 Click the online total to see the Mac and Windows counts and version breakdown. Earlier clients with no identifiable platform appear under **Unknown platform**. Turn off sharing from this menu. New installations default to English. Choose another language using the globe.

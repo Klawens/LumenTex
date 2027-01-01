@@ -17,7 +17,7 @@ public final class SyncTeXPDFView: PDFView {
 
     var onFollowLink: ((ReadingPosition, PDFDestination) -> Void)?
 
-    private func readingPosition() -> ReadingPosition? {
+    func readingPosition() -> ReadingPosition? {
         guard let clip = documentView?.enclosingScrollView?.contentView else { return nil }
         let center = convert(NSPoint(x: clip.bounds.midX, y: clip.bounds.midY), from: clip)
         guard let document, let page = page(for: center, nearest: true) else { return nil }

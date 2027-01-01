@@ -267,6 +267,23 @@ Reference scan limit reached.|引用扫描超出限制。|参照検索の上限�
 Rendering equation...|正在渲染公式…|数式を描画中…|수식 렌더링 중…|Formel wird gerendert …
 Replace|替换|置換|바꾸기|Ersetzen
 All|全部|すべて|전체|Alle
+Regex timed out|正则超时|検索時間超過|검색 시간 초과|Zeitlimit erreicht
+Replace all in current file|替换当前文件中的全部匹配项|現在のファイル内をすべて置換|현재 파일 모두 바꾸기|Alle in der aktuellen Datei ersetzen
+Side by side · click again to swap|左右布局 · 再点交换左右|左右に並べる・再クリックで入れ替え|좌우 배치 · 다시 눌러 전환|Nebeneinander · erneut klicken zum Tauschen
+Stack vertically · click again to swap|上下布局 · 再点交换上下|上下に並べる・再クリックで入れ替え|상하 배치 · 다시 눌러 전환|Übereinander · erneut klicken zum Tauschen
+Whole word|全词匹配|単語単位|단어 단위|Ganzes Wort
+Preserve case|保留原词大小写|大文字と小文字を保持|대소문자 유지|Schreibweise beibehalten
+Project…|项目…|プロジェクト…|프로젝트…|Projekt …
+Find and replace in project|在项目中查找和替换|プロジェクト内を検索・置換|프로젝트에서 찾기 및 바꾸기|Im Projekt suchen und ersetzen
+Invalid group|无效捕获组|無効なグループ|잘못된 그룹|Ungültige Gruppe
+Invalid regex|正则无效|無効な正規表現|잘못된 정규식|Ungültiger Ausdruck
+Too many matches|匹配项过多|一致数が多すぎます|일치 항목이 너무 많음|Zu viele Treffer
+Source changed. Search again.|源码已变动，请重新查找。|ソースが変更されました。再検索してください。|소스 변경됨. 다시 검색하세요.|Quelle geändert. Erneut suchen.
+Regex groups: $1, $2 · $$ = $|正则捕获组 $1、$2，$$ 表示 $|正規表現グループ $1、$2 · $$ = $|정규식 그룹 $1, $2 · $$ = $|Gruppen $1, $2 · $$ = $
+Project · %@ matches in %@ files|项目 · %@ 处匹配，涉及 %@ 个文件|プロジェクト · %@ 件、%@ ファイル|프로젝트 · %@개 일치, 파일 %@개|Projekt · %@ Treffer in %@ Dateien
+Only checked matches will change. Save All writes the changes to disk.|只替换勾选项。点击行号可跳转，全部保存后才写入磁盘。|選択した箇所のみ置換します。すべて保存で書き込みます。|선택 항목만 바꿉니다. 모두 저장하면 디스크에 기록됩니다.|Nur markierte Treffer werden ersetzt. Erst „Alle sichern“ schreibt die Änderungen.
+Replace selected|替换所选|選択項目を置換|선택 항목 바꾸기|Auswahl ersetzen
+Select all|全选|すべて選択|모두 선택|Alle auswählen
 Case Sensitive|区分大小写|大文字と小文字を区別|대소문자 구분|Groß-/Kleinschreibung
 Regular Expression|正则表达式|正規表現|정규식|Regulärer Ausdruck
 Previous Match (⇧⌘G)|上一个 (⇧⌘G)|前へ (⇧⌘G)|이전 (⇧⌘G)|Zurück (⇧⌘G)

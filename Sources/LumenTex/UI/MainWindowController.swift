@@ -10,6 +10,12 @@ public final class MainWindowController: NSWindowController,
     PreviewPaneDelegate
 {
     private let splitView = NSSplitView()
+    private let panes = NSSplitView()
+    private var layout = PaneLayout(rawValue: UserDefaults.standard.string(forKey: "sourcePDFLayout") ?? "") ?? .sourceLeft
+    private var sideFraction: CGFloat = 0.5
+    private var stackFraction: CGFloat = 0.5
+    private let sideButton = EditorialIconCapsule(symbolName: "rectangle.split.2x1", tooltip: L("Side by side · click again to swap"))
+    private let stackButton = EditorialIconCapsule(symbolName: "rectangle.split.1x2", tooltip: L("Stack vertically · click again to swap"))
     public let sidebarVC = SidebarViewController()
     public let editorVC = EditorPaneViewController()
     public let previewVC = PreviewPaneViewController()
@@ -171,13 +177,18 @@ public final class MainWindowController: NSWindowController,
         splitView.translatesAutoresizingMaskIntoConstraints = false
 
         splitView.addArrangedSubview(sidebarVC.view)
-        splitView.addArrangedSubview(editorVC.view)
+        panes.isVertical = layout.sideBySide
+        panes.dividerStyle = .thin
+        panes.delegate = self
+        panes.addArrangedSubview(layout.previewFirst ? previewVC.view : editorVC.view)
+        panes.addArrangedSubview(layout.previewFirst ? editorVC.view : previewVC.view)
+        panes.setHoldingPriority(.defaultLow, forSubviewAt: 0)
+        panes.setHoldingPriority(.defaultLow, forSubviewAt: 1)
+        splitView.addArrangedSubview(panes)
         editorVC.textView.onRequestCodex = { [weak self] in self?.askCodex() }
-        splitView.addArrangedSubview(previewVC.view)
 
         splitView.setHoldingPriority(.defaultLow, forSubviewAt: 0)
         splitView.setHoldingPriority(.defaultLow, forSubviewAt: 1)
-        splitView.setHoldingPriority(.defaultLow, forSubviewAt: 2)
 
         setupStatusBar()
 
@@ -204,7 +215,7 @@ public final class MainWindowController: NSWindowController,
             guard totalW > 400 else { return }
             let sidebarW: CGFloat = min(238, max(192, totalW * 0.17))
             self.splitView.setPosition(sidebarW, ofDividerAt: 0)
-            self.splitView.setPosition(sidebarW + (totalW - sidebarW) * 0.5, ofDividerAt: 1)
+            self.resetSplitRatio()
         }
     }
 
@@ -215,30 +226,72 @@ public final class MainWindowController: NSWindowController,
     }
 
     public func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        if dividerIndex == 0 {
-            return SidebarViewController.railWidth
-        }
-        let sidebarW = isSidebarCollapsed ? 0 : sidebarVC.view.frame.width
-        return sidebarW + 240
+        if splitView === panes { return splitView.isVertical ? 240 : 162 }
+        return SidebarViewController.railWidth
     }
 
     public func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        let totalW = splitView.bounds.width
-        if dividerIndex == 0 {
-            return min(620, max(120, totalW - 480))
+        if splitView === panes {
+            return (splitView.isVertical ? splitView.bounds.width - 240 : splitView.bounds.height - 162) - splitView.dividerThickness
         }
-        return max(proposedMaximumPosition - 240, totalW - 240)
+        return min(620, max(SidebarViewController.railWidth, splitView.bounds.width - 482))
+    }
+
+    private var availableSpan: CGFloat {
+        (panes.isVertical ? panes.bounds.width : panes.bounds.height) - panes.dividerThickness
+    }
+
+    private func positionPanes(fraction: CGFloat) {
+        window?.contentView?.layoutSubtreeIfNeeded()
+        let span = availableSpan
+        guard span > 0 else { return }
+        let minimum = min(span / 2, panes.isVertical ? 240 : 162)
+        let firstFraction = layout.previewFirst ? 1 - fraction : fraction
+        panes.setPosition(max(minimum, min(span - minimum, span * firstFraction)), ofDividerAt: 0)
+        window?.contentView?.layoutSubtreeIfNeeded()
+        placeScrollLink()
+    }
+
+    func switchLayout(sideBySide: Bool) {
+        let pdf = previewVC.pdfView
+        let reading = pdf.isHidden ? nil : pdf.readingPosition()
+        let source = editorVC.view.frame
+        if availableSpan > 0 {
+            if panes.isVertical { sideFraction = source.width / availableSpan }
+            else { stackFraction = source.height / availableSpan }
+        }
+        let next = layout.next(sideBySide: sideBySide)
+        let swap = next.previewFirst != layout.previewFirst
+        layout = next
+        panes.isVertical = next.sideBySide
+        if swap {
+            // Keep the text view attached so selection, marked text and undo survive.
+            panes.removeArrangedSubview(previewVC.view)
+            previewVC.view.removeFromSuperview()
+            panes.insertArrangedSubview(previewVC.view, at: next.previewFirst ? 0 : 1)
+            panes.setHoldingPriority(.defaultLow, forSubviewAt: next.previewFirst ? 0 : 1)
+        }
+        panes.adjustSubviews()
+        positionPanes(fraction: sideBySide ? sideFraction : stackFraction)
+        if let reading { pdf.restore(reading) }
+        UserDefaults.standard.set(next.rawValue, forKey: "sourcePDFLayout")
     }
 
     public func splitViewDidResizeSubviews(_ notification: Notification) {
-        if !isSidebarCollapsed && sidebarVC.view.frame.width >= SidebarViewController.railWidth {
+        if notification.object as? NSSplitView === splitView && !isSidebarCollapsed && sidebarVC.view.frame.width >= SidebarViewController.railWidth {
             lastSidebarWidth = sidebarVC.view.frame.width
         }
         editorVC.view.needsLayout = true
-        if let parent = scrollLink.superview {
-            let frame = previewVC.view.convert(previewVC.view.bounds, to: parent)
-            scrollLink.frame = NSRect(x: frame.minX - 13, y: frame.minY + 7, width: 26, height: 24)
-        }
+        placeScrollLink()
+    }
+
+    private func placeScrollLink() {
+        guard let parent = scrollLink.superview, panes.arrangedSubviews.count == 2 else { return }
+        let a = editorVC.view.convert(editorVC.view.bounds, to: parent)
+        let b = previewVC.view.convert(previewVC.view.bounds, to: parent)
+        let x = panes.isVertical ? max(a.minX, b.minX) - 13 : min(a.maxX, b.maxX) - 36
+        let y = panes.isVertical ? min(a.minY, b.minY) + 7 : max(a.minY, b.minY) - 12
+        scrollLink.frame = NSRect(x: x, y: y, width: 26, height: 24).integral
     }
 
     private func setupStatusBar() {
@@ -398,6 +451,8 @@ public final class MainWindowController: NSWindowController,
         formatButton.action = #selector(formatSource)
         formatButton.toolTip = L("One sentence per line in the selection or current file")
         formatButton.isEnabled = false
+        sideButton.onPress = { [weak self] in self?.switchLayout(sideBySide: true) }
+        stackButton.onPress = { [weak self] in self?.switchLayout(sideBySide: false) }
         sidebarButton.onPress = { [weak self] in self?.toggleSidebar() }
         openFolderButton.onPress = { [weak self] in self?.openProjectDialog() }
 
@@ -652,7 +707,7 @@ public final class MainWindowController: NSWindowController,
         case ToolbarID.leftGroup:
             item.label = L("Project")
             let brand = EditorialWordmark(frame: .zero)
-            let stack = NSStackView(views: [brand, sidebarButton, openFolderButton])
+            let stack = NSStackView(views: [brand, sidebarButton, openFolderButton, sideButton, stackButton])
             stack.setCustomSpacing(16,after:brand)
             stack.orientation = .horizontal
             stack.spacing = 7
@@ -1151,9 +1206,7 @@ public final class MainWindowController: NSWindowController,
     }
 
     @objc public func resetSplitRatio() {
-        let totalW = splitView.bounds.width
-        let sidebarW = isSidebarCollapsed ? 0 : sidebarVC.view.frame.width
-        splitView.setPosition(sidebarW + (totalW - sidebarW) * 0.5, ofDividerAt: 1)
+        positionPanes(fraction: 0.5)
     }
 
     @objc public func zoomInActivePane() {

@@ -194,6 +194,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
         findBar.onFindNext = { [weak self] in self?.findNext() }
         findBar.onFindPrevious = { [weak self] in self?.findPrevious() }
         findBar.onReplaceCurrent = { [weak self] replacement in self?.replaceCurrentMatch(with: replacement) }
+        findBar.onProject = { [weak self] in self?.previewProjectSearch() }
         findBar.onReplaceAll = { [weak self] replacement in self?.replaceAllMatches(with: replacement) }
         findBar.onClose = { [weak self] in self?.hideFindBar() }
 
@@ -1073,7 +1074,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     public func showFindBar(replace: Bool = false) {
         guard activeTab != nil else { return }
         findBar.isHidden = false
-        findBar.isReplaceVisible = replace
+        findBar.isReplaceVisible = true
         editorTopToTabsConstraint.isActive = false
         editorTopToFindConstraint.isActive = true
         let sel = textView.selectedRange()
@@ -1084,7 +1085,15 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
                 initial = selectedStr
             }
         }
+        // A literal selection should not silently become a regex.
+        if findBar.isRegexEnabled, let selected = initial {
+            initial = NSRegularExpression.escapedPattern(for: selected)
+        }
         findBar.focusSearchField(initialText: initial)
+        if replace && !findBar.query.isEmpty {
+            view.window?.makeFirstResponder(findBar.replaceField)
+            findBar.replaceField.currentEditor()?.selectAll(nil)
+        }
         if !findBar.query.isEmpty {
             performSearch(jumpToFirst: false)
         }
@@ -1119,26 +1128,11 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             return
         }
 
-        let text = textView.string
-        let ns = text as NSString
-        let fullRange = NSRange(location: 0, length: ns.length)
-
-        if findBar.isRegexEnabled {
-            var opts: NSRegularExpression.Options = []
-            if !findBar.isCaseSensitive { opts.insert(.caseInsensitive) }
-            if let regex = try? NSRegularExpression(pattern: query, options: opts) {
-                searchMatches = regex.matches(in: text, range: fullRange).map(\.range).filter { $0.length > 0 }
-            }
-        } else {
-            var opts: NSString.CompareOptions = []
-            if !findBar.isCaseSensitive { opts.insert(.caseInsensitive) }
-            var searchStart = 0
-            while searchStart < ns.length {
-                let r = ns.range(of: query, options: opts, range: NSRange(location: searchStart, length: ns.length - searchStart))
-                if r.location == NSNotFound { break }
-                searchMatches.append(r)
-                searchStart = NSMaxRange(r)
-            }
+        do {
+            searchMatches = try findBar.sourceSearch().matches(textView.string).map(\.range)
+        } catch {
+            findBar.showError(error)
+            return
         }
 
         guard !searchMatches.isEmpty else {
@@ -1168,6 +1162,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
 
         for (i, range) in searchMatches.enumerated() {
             guard NSMaxRange(range) <= len else { continue }
+            guard range.length > 0 else { continue }
             let color = (i == currentMatchIndex) ? activeColor : passiveColor
             lm.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: range)
         }
@@ -1178,7 +1173,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
             let range = searchMatches[idx]
             if NSMaxRange(range) <= len {
                 textView.scrollRangeToVisible(range)
-                textView.showFindIndicator(for: range)
+                if range.length > 0 { textView.showFindIndicator(for: range) }
             }
         }
     }
@@ -1212,13 +1207,33 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     }
 
     private func replaceCurrentMatch(with replacement: String) {
-        guard let idx = currentMatchIndex, searchMatches.indices.contains(idx) else { return }
-        let range = searchMatches[idx]
-        if textView.shouldChangeText(in: range, replacementString: replacement) {
-            textView.replaceCharacters(in: range, with: replacement)
-            textView.didChangeText()
-            performSearch(jumpToFirst: true)
-        }
+        replaceSource(replacement, all: false)
+    }
+
+    private func replaceSource(_ replacement: String, all: Bool) {
+        guard !findBar.query.isEmpty, textView.isEditable, !textView.hasMarkedText() else { return }
+        do {
+            let search = try findBar.sourceSearch()
+            let text = textView.string
+            let hits = try search.matches(text)
+            guard !hits.isEmpty else { performSearch(jumpToFirst: false); return }
+            if searchMatches != hits.map(\.range) { performSearch(jumpToFirst: false) }
+            guard let index = currentMatchIndex, hits.indices.contains(index) else { return }
+            let ns = text as NSString
+            let edits = try (all ? hits : [hits[index]]).map {
+                ($0.range, try search.replacement(replacement, for: $0, in: ns))
+            }
+            textView.unfoldAll()
+            guard replaceRanges(edits) else { return }
+            textView.undoManager?.setActionName(L("Replace"))
+            let next = edits[0].0.location + edits[0].1.utf16.count
+            if !all { textView.setSelectedRange(NSRange(location: next, length: 0)) }
+            performSearch(jumpToFirst: false)
+            if !all && !searchMatches.isEmpty {
+                currentMatchIndex = searchMatches.firstIndex { $0.location >= next && (edits[0].0.length > 0 || $0.location > next) } ?? 0
+                applySearchHighlights(scrollToCurrent: true)
+            }
+        } catch { findBar.showError(error) }
     }
 
     var canFormatSource: Bool {
@@ -1255,10 +1270,7 @@ public final class EditorPaneViewController: NSViewController, NSTextViewDelegat
     }
 
     private func replaceAllMatches(with replacement: String) {
-        guard !searchMatches.isEmpty else { return }
-        if replaceRanges(searchMatches.map { ($0, replacement) }) {
-            performSearch(jumpToFirst: false)
-        }
+        replaceSource(replacement, all: true)
     }
 
     /// Replacing the entire buffer with a plain string propagates the first
@@ -1856,5 +1868,110 @@ extension EditorPaneViewController {
         textView.unfoldAll()
         textView.setSelectedRange(range)
         textView.scrollRangeToVisible(range)
+    }
+}
+
+extension EditorPaneViewController {
+    func previewProjectSearch() {
+        guard let owner = delegate as? MainWindowController, let root = owner.projectRootURL,
+              !findBar.query.isEmpty, !textView.hasMarkedText(), !findBar.projectBusy else { return }
+        let query = findBar.query, replacement = findBar.replaceField.stringValue
+        let buffers = openUnsavedBuffers()
+        let search: SourceSearch
+        do { search = try findBar.sourceSearch() }
+        catch { findBar.showError(error); return }
+        findBar.projectBusy = true
+        Task {
+            defer { findBar.projectBusy = false }
+            do {
+                let files = try await Task.detached(priority: .userInitiated) {
+                    try search.project(root, buffers: buffers, replacement: replacement)
+                }.value
+                guard owner.projectRootURL == root, !findBar.isHidden,
+                      findBar.query == query, findBar.replaceField.stringValue == replacement,
+                      try findBar.sourceSearch() == search else { return }
+                guard !files.isEmpty else {
+                    findBar.updateMatchCount(currentIndex: nil, total: 0)
+                    return
+                }
+                let preview = ProjectSearchPreview(files, root: root)
+                let apply = preview.review()
+                guard owner.projectRootURL == root else { return }
+                if let (url, range) = preview.destination, let file = files.first(where: { $0.url == url }) {
+                    try file.validate(buffer: openUnsavedBuffers()[url])
+                    openFile(url)
+                    guard activeTab?.url == url, textView.string.utf8.elementsEqual(file.original.utf8) else {
+                        throw SourceSearch.Failure.changed
+                    }
+                    textView.unfoldAll()
+                    textView.setSelectedRange(range)
+                    textView.scrollRangeToVisible(range)
+                    performSearch(jumpToFirst: false)
+                } else if apply {
+                    try applyProjectSearch(files, selected: preview.selected)
+                }
+            } catch { findBar.showError(error) }
+        }
+    }
+
+    struct SearchChange {
+        let tab: EditorDocumentTab
+        let before: String
+        let after: String
+    }
+
+    func applyProjectSearch(_ files: [SourceSearch.File], selected: Set<Int>) throws {
+        let buffers = openUnsavedBuffers()
+        var changes = [SearchChange]()
+        var offset = 0
+        for file in files {
+            let edits = file.edits.enumerated().filter { selected.contains(offset + $0.offset) }
+            offset += file.edits.count
+            guard !edits.isEmpty else { continue }
+            try file.validate(buffer: buffers[file.url])
+            let tab = openTabs.first { $0.url == file.url } ?? EditorDocumentTab(url: file.url, content: file.original)
+            guard tab.savedContent.utf8.elementsEqual(file.disk.utf8) else { throw SourceSearch.Failure.changed }
+            let result = NSMutableString(string: file.original)
+            for (_, edit) in edits.reversed() { result.replaceCharacters(in: edit.0, with: edit.1) }
+            let after = result as String
+            if !after.utf8.elementsEqual(file.original.utf8) {
+                changes.append(SearchChange(tab: tab, before: file.original, after: after))
+            }
+        }
+        guard !changes.isEmpty else { return }
+        for change in changes where !openTabs.contains(where: { $0 === change.tab }) { openTabs.append(change.tab) }
+        if !changes.contains(where: { $0.tab === activeTab }),
+           let index = openTabs.firstIndex(where: { $0 === changes[0].tab }) { selectTab(at: index) }
+        applySearchChanges(changes)
+        view.window?.makeFirstResponder(textView)
+    }
+
+    private func applySearchChanges(_ changes: [SearchChange]) {
+        guard changes.allSatisfy({ change in
+            openTabs.contains(where: { $0 === change.tab }) && change.tab.content.utf8.elementsEqual(change.before.utf8)
+        }) else { findBar.showError(SourceSearch.Failure.changed); return }
+        let undo = textView.undoManager
+        textView.breakUndoCoalescing()
+        for change in changes { change.tab.content = change.after }
+        if let tab = activeTab, changes.contains(where: { $0.tab === tab }) {
+            let selected = textView.selectedRange()
+            undo?.disableUndoRegistration()
+            isProgrammaticTextChange = true
+            resetEquationPreview()
+            textView.unfoldAll()
+            textView.string = tab.content
+            textView.setSelectedRange(NSRange(location: min(selected.location, tab.content.utf16.count), length: 0))
+            isProgrammaticTextChange = false
+            undo?.enableUndoRegistration()
+            applySyntaxHighlightingNow()
+            refreshFoldRegionsAndDecorations()
+            gutterView.invalidate()
+            delegate?.editorPane(self, didChangeActiveDocument: tab.url, content: tab.content)
+        }
+        rebuildTabBar()
+        undo?.registerUndo(withTarget: self) { editor in
+            editor.applySearchChanges(changes.map { SearchChange(tab: $0.tab, before: $0.after, after: $0.before) })
+        }
+        undo?.setActionName(L("Replace selected"))
     }
 }

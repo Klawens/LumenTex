@@ -19,10 +19,60 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     private let countLabel = NSTextField(labelWithString: "")
     private let caseButton = NSButton()
     private let regexButton = NSButton()
+    private let wordButton = NSButton()
+    private let preserveButton = NSButton()
+    private let projectButton = NSButton()
+    private let expandButton = NSButton()
+    var projectBusy = false {
+        didSet {
+            projectButton.isEnabled = !projectBusy
+            projectButton.title = projectBusy ? "…" : L("Project…")
+        }
+    }
+    public var onProject: (() -> Void)?
+    var isWholeWord: Bool { wordButton.state == .on }
+    var preservesCase: Bool { preserveButton.state == .on }
+    func sourceSearch() throws -> SourceSearch {
+        try SourceSearch(query, sensitive: isCaseSensitive, whole: isWholeWord,
+                         regex: isRegexEnabled, preserve: preservesCase)
+    }
+    func showError(_ error: Error) {
+        let message: String
+        switch error {
+        case SourceSearch.Failure.timeout: message = L("Regex timed out")
+        case SourceSearch.Failure.invalidGroup: message = L("Invalid group")
+        case SourceSearch.Failure.tooMany: message = L("Too many matches")
+        case SourceSearch.Failure.changed: message = L("Source changed. Search again.")
+        default: message = L("Invalid regex")
+        }
+        countLabel.stringValue = message
+        countLabel.toolTip = message
+        countLabel.textColor = .systemRed
+    }
     private let prevButton = NSButton()
     private let nextButton = NSButton()
     private let closeButton = NSButton()
     private let replaceRow = NSStackView()
+    private let topRow = NSStackView()
+    private var compact = false
+
+    public override func layout() {
+        super.layout()
+        guard supportsReplace, bounds.width > 0 else { return }
+        let narrow = bounds.width < 408
+        if compact != narrow {
+            compact = narrow
+            for button in [projectButton, replaceOneButton, replaceAllButton] {
+                button.imagePosition = narrow ? .imageOnly : .noImage
+            }
+        }
+        let tight = bounds.width < 342
+        if prevButton.isHidden != tight {
+            topRow.spacing = tight ? 2 : 6
+            prevButton.isHidden = tight
+            nextButton.isHidden = tight
+        }
+    }
     private let replaceOneButton = NSButton(title: L("Replace"), target: nil, action: nil)
     private let replaceAllButton = NSButton(title: L("All"), target: nil, action: nil)
 
@@ -81,25 +131,40 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
         countLabel.textColor = .secondaryLabelColor
         countLabel.alignment = .right
         countLabel.setContentHuggingPriority(.required, for: .horizontal)
-        countLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
+        countLabel.lineBreakMode = .byTruncatingTail
+        countLabel.setContentCompressionResistancePriority(.init(490), for: .horizontal)
+        countLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 105).isActive = true
+        if supportsReplace {
+            let minimum = searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 64)
+            minimum.priority = .init(755)
+            minimum.isActive = true
+        }
 
         configureToggleButton(caseButton, title: "Aa", tooltip: L("Case Sensitive"))
         configureToggleButton(regexButton, title: ".*", tooltip: L("Regular Expression"))
-        regexButton.isHidden = !supportsReplace
+        configureToggleButton(wordButton, title: "ab", tooltip: L("Whole word"))
+        configureToggleButton(preserveButton, title: "AB", tooltip: L("Preserve case"))
+        configureIconButton(expandButton, symbol: "chevron.down", tooltip: L("Replace"), action: #selector(toggleReplace))
+        projectButton.title = L("Project…")
+        projectButton.toolTip = L("Find and replace in project")
+        projectButton.controlSize = .small
+        projectButton.target = self
+        projectButton.action = #selector(project)
+        for b in [wordButton, regexButton, expandButton] { b.isHidden = !supportsReplace }
 
         configureIconButton(prevButton, symbol: "chevron.up", tooltip: L("Previous Match (⇧⌘G)"), action: #selector(handlePrev))
         configureIconButton(nextButton, symbol: "chevron.down", tooltip: L("Next Match (⌘G)"), action: #selector(handleNext))
         configureIconButton(closeButton, symbol: "xmark", tooltip: L("Close (Esc)"), action: #selector(handleClose))
 
-        let topRow = NSStackView(views: [
-            searchField,
+        topRow.setViews([
+            expandButton, searchField,
             countLabel,
-            caseButton,
+            caseButton, wordButton,
             regexButton,
             prevButton,
             nextButton,
             closeButton
-        ])
+        ], in: .leading)
         topRow.orientation = .horizontal
         topRow.alignment = .centerY
         topRow.spacing = 6
@@ -109,18 +174,28 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
         replaceField.font = NSFont.systemFont(ofSize: 12.5)
         replaceField.bezelStyle = .roundedBezel
         replaceField.delegate = self
+        replaceField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        replaceField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        replaceField.toolTip = L("Regex groups: $1, $2 · $$ = $")
 
         replaceOneButton.bezelStyle = .rounded
         replaceOneButton.controlSize = .small
         replaceOneButton.target = self
         replaceOneButton.action = #selector(handleReplaceOne)
 
+        replaceAllButton.toolTip = L("Replace all in current file")
         replaceAllButton.bezelStyle = .rounded
         replaceAllButton.controlSize = .small
         replaceAllButton.target = self
         replaceAllButton.action = #selector(handleReplaceAll)
 
-        replaceRow.setViews([replaceField, replaceOneButton, replaceAllButton], in: .leading)
+        replaceOneButton.toolTip = L("Replace")
+        for (button, symbol) in [(projectButton, "folder"), (replaceOneButton, "arrow.right"),
+                                 (replaceAllButton, "arrow.right.to.line")] {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.toolTip)
+            button.imagePosition = .noImage
+        }
+        replaceRow.setViews([replaceField, preserveButton, replaceOneButton, replaceAllButton, projectButton], in: .leading)
         replaceRow.orientation = .horizontal
         replaceRow.alignment = .centerY
         replaceRow.spacing = 6
@@ -144,10 +219,12 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     private func configureToggleButton(_ btn: NSButton, title: String, tooltip: String) {
         btn.title = title
         btn.setButtonType(.pushOnPushOff)
+        btn.widthAnchor.constraint(greaterThanOrEqualToConstant: 29).isActive = true
         btn.bezelStyle = .rounded
         btn.controlSize = .small
         btn.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
         btn.toolTip = tooltip
+        btn.setAccessibilityLabel(tooltip)
         btn.target = self
         btn.action = #selector(handleOptionChanged)
     }
@@ -162,11 +239,16 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
         btn.action = action
     }
 
+    @objc private func project() { onProject?() }
+    @objc private func toggleReplace() { isReplaceVisible.toggle() }
+
     private func updateReplaceVisibility() {
+        expandButton.image = NSImage(systemSymbolName: isReplaceVisible ? "chevron.down" : "chevron.right", accessibilityDescription: L("Replace"))
         replaceRow.isHidden = !(supportsReplace && isReplaceVisible)
     }
 
     public func updateMatchCount(currentIndex: Int?, total: Int) {
+        countLabel.toolTip = nil
         if searchField.stringValue.isEmpty {
             countLabel.stringValue = ""
             countLabel.textColor = .secondaryLabelColor
@@ -193,8 +275,10 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
         onQueryChanged?(searchField.stringValue, isCaseSensitive, isRegexEnabled)
     }
 
-    @objc private func handleOptionChanged() {
-        notifyQueryChanged()
+    @objc private func handleOptionChanged(_ button: NSButton) {
+        button.contentTintColor = button.state == .on ? .systemBlue : .labelColor
+        button.bezelColor = button.state == .on ? .systemBlue : nil
+        if button !== preserveButton { notifyQueryChanged() }
     }
 
     @objc private func handlePrev() {

@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>为科研写作、审阅和投稿准备设计的 LaTeX 编辑器</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-macOS-arm64.zip"><strong>macOS · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.3/LumenTex-3.0.3-macOS-arm64.zip"><strong>macOS · 3.0.3 ↓</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-Windows-x64.zip"><strong>Windows x64 · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.2">3.0.2 更新说明</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.3">3.0.3 更新说明</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp; · &nbsp;
   <a href="README.md">English</a>
 </p>
@@ -20,6 +20,13 @@
 读 PDF 时发现一句话需要改？按住 **⌘ 点击那句话**，光标就会跳到对应源码。改完按 **⌘J**，再看它落在版面的什么位置。你还可以在右侧打开原图，悬停预览公式，或从引用跳到文献定义。
 
 每个[正式发布页](https://github.com/Klawens/LumenTex/releases/latest)都提供 Mac 和 Windows 两个安装包。各平台独立编号，未更新的平台沿用上次的安装包和版本号。[发布流程](docs/releases.md)
+
+## macOS 3.0.3
+
+- **四种布局**　点击顶栏的左右或上下分栏按钮，再点同一按钮即可交换源码和 PDF 的位置。下次打开时保留上次布局。
+- **跨文件查找替换**　在源码区按 ⌘F，可区分大小写、全词匹配、使用正则表达式和保留原词大小写。点「项目…」按文件和行号预览，勾选后替换。「全部保存」后才写入磁盘。
+
+[查看搜索示例](docs/guide.md#macos-303) · Windows x64 仍为 3.0.2。
 
 ## macOS 和 Windows 3.0.2
 
@@ -53,7 +60,7 @@
 
 ## 开始写第一篇论文
 
-1. [下载 LumenTex](https://github.com/Klawens/LumenTex/releases/tag/v3.0.2)，另行安装 TeX 发行版。安装包适用于 Apple 芯片和 macOS 14 及以上版本，采用临时签名，未经 Apple 公证。
+1. [下载 LumenTex](https://github.com/Klawens/LumenTex/releases/tag/v3.0.3)，另行安装 TeX 发行版。安装包适用于 Apple 芯片和 macOS 14 及以上版本，采用临时签名，未经 Apple 公证。
 2. 按 **⌘O** 打开项目文件夹，确认 **MAIN** 标记对应论文主文件，选择编译引擎，按 **⌘B** 编译。可在设置里开启保存和外部修改后自动编译。
 3. 大修前选择 **Manuscript → Review → Start History**，把当前已保存的文件设为审阅基准。用 **Milestone** 给送审稿、返修稿等重要版本命名。
 

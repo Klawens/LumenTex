@@ -4,9 +4,9 @@
 <h1 align="center">LumenTex</h1>
 <p align="center"><strong>A LaTeX editor for writing, reviewing and preparing research papers.</strong></p>
 <p align="center">
-  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-macOS-arm64.zip"><strong>macOS · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.3/LumenTex-3.0.3-macOS-arm64.zip"><strong>macOS · 3.0.3 ↓</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Klawens/LumenTex/releases/download/v3.0.2/LumenTex-3.0.2-Windows-x64.zip"><strong>Windows x64 · 3.0.2 ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.2">What's new in 3.0.2</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Klawens/LumenTex/releases/tag/v3.0.3">What's new in 3.0.3</a> &nbsp; · &nbsp;
   <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -20,6 +20,13 @@
 Write beside the typeset page. **⌘-click a sentence in the PDF** to jump to its source, then press **⌘J** to see where your edit lands. Open a figure alongside the paper, preview an equation under the cursor, or follow a citation back to its bibliography entry.
 
 Each [stable release](https://github.com/Klawens/LumenTex/releases/latest) includes both Mac and Windows downloads. Each platform keeps its version number until its build changes. [Release checklist](docs/releases.md)
+
+## macOS 3.0.3
+
+- **Choose your layout.** Use the two toolbar buttons to place source and PDF side by side or stack them vertically. Click the same button again to swap the panes. LumenTex remembers your choice.
+- **Find and replace across files.** Press ⌘F in the source editor. Match case, find whole words, use regular expressions and preserve capitalization. Choose **Project…** to review matches by file and line, then replace only the checked items. Save All writes changes to disk.
+
+[Search examples](docs/guide.md#macos-303) · Windows x64 stays on 3.0.2.
 
 ## macOS and Windows 3.0.2
 
@@ -53,7 +60,7 @@ Choose English, Simplified Chinese, Japanese, Korean or German from the globe. C
 
 ## Get started
 
-1. **Install** the [macOS app](https://github.com/Klawens/LumenTex/releases/tag/v3.0.2) and a TeX distribution. The download requires Apple silicon and macOS 14 or later. It is ad hoc signed and has not been notarized by Apple.
+1. **Install** the [macOS app](https://github.com/Klawens/LumenTex/releases/tag/v3.0.3) and a TeX distribution. The download requires Apple silicon and macOS 14 or later. It is ad hoc signed and has not been notarized by Apple.
 2. **Open a project** with <kbd>⌘</kbd> <kbd>O</kbd>. Check the **MAIN** file, choose your engine and press <kbd>⌘</kbd> <kbd>B</kbd>. Enable automatic builds in Settings if you want to compile on save.
 3. **Save a starting point** before a revision. Choose **Manuscript → Review → Start History**. Name a milestone to keep the exact draft you sent to a coauthor.
 
